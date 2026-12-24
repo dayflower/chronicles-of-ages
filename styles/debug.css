@@ -1,10 +1,43 @@
-.lab { max-width: 1200px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
-.lab .picks { display: flex; flex-wrap: wrap; gap: 6px; }
-.lab .picks button { padding: .2em .8em; }
-.lab table { border-collapse: collapse; width: 100%; font-size: .86rem; }
-.lab .scroll { overflow-x: auto; }
-.lab td, .lab th { border-top: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
-.lab code { font-size: .84rem; }
-.lab a { color: var(--accent); }
-.lab tr:target { background: var(--raise); }
-.lab td > strong { white-space: nowrap; }
+.lab {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 16px;
+  display: grid;
+  gap: 14px;
+}
+.lab .picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lab .picks button {
+  padding: 0.2em 0.8em;
+}
+.lab table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.86rem;
+}
+.lab .scroll {
+  overflow-x: auto;
+}
+.lab td,
+.lab th {
+  border-top: 1px solid var(--line);
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.lab code {
+  font-size: 0.84rem;
+}
+.lab a {
+  color: var(--accent);
+}
+.lab tr:target {
+  background: var(--raise);
+}
+.lab td > strong {
+  white-space: nowrap;
+}

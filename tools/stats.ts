@@ -1,0 +1,176 @@
+// Development batch check over fixed world seeds. Usage: node tools/stats.ts [from] [count] [--json]
+
+import { availableParallelism } from "node:os";
+import {
+  isMainThread,
+  parentPort,
+  Worker,
+  workerData,
+} from "node:worker_threads";
+import { normalize } from "../src/core/expr.ts";
+import { canonical, derive } from "../src/core/rng.ts";
+import { generate } from "../src/generation/generate.ts";
+import { situations, start } from "../src/simulation/session.ts";
+import type { Expr, State } from "../src/types.ts";
+
+// Replaces IDs by kind plus first-seen order, so repeated references to one object stay visible.
+export function abstract(S: State, expr: Expr) {
+  const names = new Map<string, string>();
+  const label = (id: string) => {
+    if (!names.has(id)) names.set(id, `${S.ents[id].kind}#${names.size}`);
+    return names.get(id);
+  };
+  const walk = (x: unknown): unknown => {
+    if (Array.isArray(x)) return x.map(walk);
+    if (typeof x === "string" && S.ents[x]) return label(x);
+    if (typeof x === "number") return "n";
+    if (x && typeof x === "object")
+      return { kind: (x as { kind?: unknown }).kind };
+    return x;
+  };
+  return canonical(walk(normalize(expr)));
+}
+type Row = ReturnType<typeof measure>;
+function measure(w: number) {
+  const t = performance.now(),
+    g = generate(1, w),
+    ms = Math.round(performance.now() - t);
+  if (!g.ok)
+    return {
+      w,
+      ok: false as const,
+      ms,
+      stages: g.failures.map((f) => f.stage),
+    };
+  const d = g.definition,
+    S = d.initial,
+    ents = Object.values(S.ents);
+  const degree: Record<string, number> = {};
+  for (const e of ents)
+    if (e.kind === "route") {
+      degree[e.a] = (degree[e.a] ?? 0) + 1;
+      degree[e.b] = (degree[e.b] ?? 0) + 1;
+    }
+  return {
+    w,
+    ok: true as const,
+    ms,
+    nodes: d.report.nodes,
+    passed: d.report.passed.length,
+    score: d.quality.score,
+    parts: d.quality.parts,
+    stages: d.report.failures.map((f) => f.stage),
+    medium: d.frame.medium.id,
+    principles: d.frame.principles.map((p) => p.id),
+    collisions: d.nameStats.collisions,
+    endings: d.endings.map((e) => abstract(S, e.condition)),
+    causes: d.past
+      .filter((h) => h.valueId)
+      .map((h) => `${h.kind}/${h.reason.type}`),
+    planLength: Math.min(
+      ...d.endings
+        .filter((e) => e.type === "own")
+        .flatMap((e) => e.plans.map((p) => p.length)),
+    ),
+    graph: ents
+      .flatMap((e) =>
+        e.kind === "facility" && e.req ? [abstract(S, e.req)] : [],
+      )
+      .sort()
+      .join("|"),
+    map: Object.values(degree)
+      .sort((a, b) => b - a)
+      .join(","),
+    actions: [
+      ...new Set(
+        situations(start(d, 0), d).flatMap((e) =>
+          e.actions.map((a) => `${a.kind}/${a.means?.type}`),
+        ),
+      ),
+    ]
+      .sort()
+      .join(","),
+    statuses: d.statuses.map((s) => s.effect).join(","),
+    laws: d.laws.map((l) => `${l.trigger}/${l.effect}`),
+  };
+}
+
+export function summarize(list: Row[]) {
+  const ok = list.filter((r) => r.ok);
+  const tally = (l: string[]) => {
+    const count: Record<string, number> = {};
+    for (const x of l) count[x] = (count[x] ?? 0) + 1;
+    return Object.fromEntries(
+      Object.entries(count).sort((a, b) => b[1] - a[1]),
+    );
+  };
+  const repeat = (l: string[]) =>
+      Math.round((1 - new Set(l).size / Math.max(1, l.length)) * 1000) / 1000,
+    sorted = [...list.map((r) => r.ms)].sort((a, b) => a - b),
+    mean = (l: number[]) =>
+      Math.round((l.reduce((a, b) => a + b, 0) / Math.max(1, l.length)) * 100) /
+      100;
+  return {
+    seeds: list.length,
+    generated: ok.length,
+    failedSeeds: list.filter((r) => !r.ok).map((r) => r.w),
+    ms: {
+      median: sorted[sorted.length >> 1],
+      p95: sorted[Math.floor(sorted.length * 0.95)],
+      max: sorted.at(-1),
+    },
+    meanNodes: mean(ok.map((r) => r.nodes)),
+    meanPassed: mean(ok.map((r) => r.passed)),
+    meanScore: mean(ok.map((r) => r.score)),
+    meanPlanLength: mean(ok.map((r) => r.planLength)),
+    meanCollisions: mean(ok.map((r) => r.collisions)),
+    failureStages: tally(list.flatMap((r) => r.stages)),
+    media: tally(ok.map((r) => r.medium)),
+    principles: tally(ok.flatMap((r) => r.principles)),
+    causes: tally(ok.flatMap((r) => r.causes)),
+    laws: tally(ok.flatMap((r) => r.laws)),
+    repetition: {
+      endingFormulas: repeat(ok.flatMap((r) => r.endings)),
+      endingSets: repeat(ok.map((r) => [...r.endings].sort().join("|"))),
+      dependencyGraphs: repeat(ok.map((r) => r.graph)),
+      causeSets: repeat(ok.map((r) => [...r.causes].sort().join("|"))),
+      maps: repeat(ok.map((r) => r.map)),
+      openingActions: repeat(ok.map((r) => r.actions)),
+      statuses: repeat(ok.map((r) => r.statuses)),
+    },
+    fingerprint: derive(canonical(ok.map((r) => [r.w, r.endings, r.graph]))),
+  };
+}
+
+if (!isMainThread) {
+  for (const w of workerData as number[]) parentPort?.postMessage(measure(w));
+} else {
+  const first = Number(process.argv[2] ?? 0),
+    count = Number(process.argv[3] ?? 100),
+    threads = Math.max(1, Math.min(count, availableParallelism() - 1));
+  const rows: Row[] = [];
+  await Promise.all(
+    Array.from(
+      { length: threads },
+      (_, i) =>
+        new Promise<unknown>((done, fail) => {
+          const seeds = Array.from(
+            { length: count },
+            (_x, k) => first + k,
+          ).filter((_x, k) => k % threads === i);
+          new Worker(new URL(import.meta.url), { workerData: seeds })
+            .on("message", (r) => rows.push(r))
+            .on("error", fail)
+            .on("exit", done);
+        }),
+    ),
+  );
+  rows.sort((a, b) => a.w - b.w);
+  console.log(
+    JSON.stringify(
+      process.argv.includes("--json") ? rows : summarize(rows),
+      null,
+      1,
+    ),
+  );
+}
