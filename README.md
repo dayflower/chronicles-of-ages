@@ -1,12 +1,12 @@
 # 星霜異聞録 — Chronicles of Ages
 
-A single-player browser RPG. One integer seed produces a whole world: its laws, people, grievances, map, cards, enemies, wording, colours and possible endings. Everything runs in the browser. The source is TypeScript, and the build output is static HTML, CSS and JavaScript. There are no runtime dependencies, no server logic, no external assets and no language model.
+1人用のブラウザRPGです。1つの整数シードから、法則、人物、遺恨、地図、カード、敵、文章、配色、迎えうる結末まで、世界のすべてを生成します。処理はすべてブラウザ内で完結します。ソースは TypeScript で、ビルド結果は静的な HTML・CSS・JavaScript です。実行時の依存ライブラリ、サーバー側の処理、外部素材、言語モデルは使いません。
 
-The design is specified in [notes/SPEC.md](notes/SPEC.md) (Japanese). What was measured, and what was not, is in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+設計は [notes/001.PLAN.md](notes/001.PLAN.md) に定めています。測定した項目と未測定の項目は [notes/001.VERIFICATION.md](notes/001.VERIFICATION.md)（英語）にあります。
 
-## Run
+## 実行
 
-Requires Node.js 24 or later, which runs the TypeScript tests and tools directly. The game itself needs only a browser that supports ES modules.
+Node.js 24 以降が必要です。テストとツールの TypeScript を Node.js で直接実行するためです。ゲーム自体は、ES Modules に対応したブラウザだけで動きます。
 
 ```bash
 npm install
@@ -16,58 +16,26 @@ npm install
 npm start
 ```
 
-Open <http://localhost:8080/>. Set `PORT` to use another port. Saves belong to the origin, port included.
+<http://localhost:8080/> を開きます。別のポートを使うには `PORT` を設定します。セーブデータはポート番号を含むオリジンごとに保存されます。
 
-- `index.html`: the game
-- `debug.html`: the laboratory. It exposes hidden facts, provenance, rejected candidates and NPC reasoning, and edits a copy of the session, never the real save.
+- `index.html`: ゲーム本体
+- `debug.html`: 検査用のラボ。隠された事実、生成の由来、棄却された候補、NPC の判断理由を表示します。編集の対象はセッションの複製で、実際のセーブデータは変更しません。
 
-Share a starting point with `#v=1&w=<world seed>&p=<play seed>`. Progress is transferred as exported JSON instead.
+開始条件は `#v=1&w=<世界シード>&p=<プレイシード>` で共有できます。進行状況は、書き出した JSON で受け渡します。
 
-## Build
+## ビルド
 
 ```bash
 npm run build
 ```
 
-This type-checks the project and writes the site to `dist/`. All URLs are relative, so `dist/` can be served from any path by any static file server. Opening the files through `file://` does not work, because browsers block modules there. `npm run preview` serves the build locally.
+型検査をしたうえで、サイトを `dist/` に出力します。URL はすべて相対パスなので、`dist/` は任意の静的ファイルサーバーの任意のパスで配信できます。`file://` で直接開いても、ブラウザがモジュールの読み込みを拒否するため動きません。`npm run preview` を使うと、ビルド結果を手元で配信できます。
 
-## Check
+## 開発
 
-| Command             | What it does                                   |
-| ------------------- | ---------------------------------------------- |
-| `npm test`          | Runs the tests with the Node.js test runner    |
-| `npm run typecheck` | Type-checks source, tests and tools            |
-| `npm run lint`      | Checks formatting, imports and lint with Biome |
-| `npm run format`    | Applies Biome formatting and safe fixes        |
+テストや検査のコマンド、ソースの構成、変更時の規則は [AGENTS.md](AGENTS.md)（英語）にまとめています。
 
-```bash
-npm run stats
-```
+## 設計上の制限
 
-`stats` generates world seeds 0–99 and prints timings, failure stages, usage and repetition rates. For another range, use `node tools/stats.ts <from> <count> [--json]`.
-
-## Layout
-
-| Path                                                                 | Responsibility                                                                        |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `src/core/`                                                          | Random streams, typed state, conditions, physics, regression search. No DOM access    |
-| `src/data/`, `src/language/`                                         | Semantic dictionary, conjugation, naming, sentence building                           |
-| `src/generation/`                                                    | World generation, conflicts, endings, obstacles, validation, scoring                  |
-| `src/simulation/`                                                    | Player actions, NPC reactions, session reducer, encounters, epilogue, view projection |
-| `src/combat/`                                                        | Card and enemy definitions, battle state machine                                      |
-| `src/presentation/`, `src/persistence/`, `src/worker/`, `src/debug/` | Screens and sound, saves, background generation, laboratory                           |
-
-The entry points are `generate(version, worldSeed)`, `start(definition, playSeed)`, `reduce(session, command)` and `project(session, definition)`. The interface reads only what `project` returns, so unrevealed facts do not reach the normal screens.
-
-## Rules for changes
-
-- Do not use `Math.random`, the clock or locale-dependent ordering in game logic. Draw from a purpose-specific stream in `src/core/rng.ts`.
-- Raise the version in `src/core/version.ts` when a change alters generated output. Saves from another version are refused.
-- Import local modules with their `.ts` extension and use only erasable TypeScript syntax, so that Node.js can run the files without a build.
-- Do not add finished worlds, quests, endings or per-seed branches. Add types, rules and vocabulary.
-- Generation may fail. It then stops and reports the reasons; it never lowers the quality threshold or swaps in another seed.
-
-## Limits by design
-
-- Static checks confirm that each ending has a plan from the starting state. They do not guarantee that a playthrough can be won, and choices can close every route.
-- NPCs react one step at a time and do not plan ahead.
+- 静的検査で確かめるのは、開始状態から各結末に至る計画があることです。プレイで必ずクリアできることは保証しません。選択によっては、すべての道が閉ざされることもあります。
+- NPC は1手ずつ反応し、先の計画は立てません。
