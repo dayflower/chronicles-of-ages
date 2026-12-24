@@ -25,6 +25,7 @@ Object.assign(globalThis, {
   Node, document: { getElementById: (id) => (id === 'app' ? app : toast), createElement: (t) => new Element(t), createElementNS: (_n, t) => new Element(t), createTextNode: (t) => new Text(t), documentElement: new Element('html'), body: new Element('body'), activeElement: null },
   location: { hash: '#v=1&w=9&p=5', origin: 'http://localhost', pathname: '/' }, history: { replaceState(_a, _b, u) { globalThis.location.hash = u; } }, addEventListener() {},
 });
+document.documentElement.dataset = {};
 document.documentElement.removeAttribute = () => {};
 const settle = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const buttons = () => app.querySelectorAll('button').filter((b) => !('disabled' in b.attrs));

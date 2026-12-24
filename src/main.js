@@ -3,6 +3,7 @@ import { GENERATOR_VERSION } from './core/version.js';
 import { parseSeed } from './core/rng.js';
 import { defaultPlaySeed } from './generation/generate.js';
 import { requestWorld } from './worker/client.js';
+import { hosted, saveFile } from './presentation/host.js';
 import { start, reduce } from './simulation/session.js';
 import { project } from './simulation/project.js';
 import { h } from './presentation/dom.js';
@@ -47,7 +48,7 @@ function generateWorld(w, p) {
 function enter() {
   screen = 'game'; overlay = null; disclose = false; Object.assign(ui, { tab: 'goal', side: false, sheet: true, trade: null });
   applyTheme(def.visual); setVoice(def.audio);
-  try { history.replaceState(null, '', shareHash({ v: def.version, w: def.worldSeed, p: ses.playSeed })); } catch { /* embedded pages may refuse */ }
+  if (!hosted()) try { history.replaceState(null, '', shareHash({ v: def.version, w: def.worldSeed, p: ses.playSeed })); } catch { /* embedded pages may refuse */ }
   document.title = `${def.title}　${def.subtitle}`;
   render();
 }
@@ -93,14 +94,14 @@ function showMenu() {
   const link = `${location.origin}${location.pathname}${shareHash({ v: def.version, w: def.worldSeed, p: ses.playSeed })}`;
   overlay = () => view.modal('メニュー', [
     h('p', {}, `世界シード ${def.worldSeed}`, h('br'), `プレイシード ${ses.playSeed}`),
-    h('div', { class: 'row' }, h('button', { onclick: () => copy(link) }, '共有URLをコピー'), h('button', { onclick: () => copy(`${def.worldSeed} / ${ses.playSeed}`) }, 'シードをコピー')),
-    h('p', { class: 'small dim' }, '共有URLが渡すのは始まりの条件だけ。途中の進み具合は、保存から書き出したファイルで渡せる。'),
+    h('div', { class: 'row' }, !hosted() && h('button', { onclick: () => copy(link) }, '共有URLをコピー'), h('button', { onclick: () => copy(`${def.worldSeed} / ${ses.playSeed}`) }, 'シードをコピー')),
+    h('p', { class: 'small dim' }, `${hosted() ? 'ここでは共有URLを使えない。シード' : '共有URL'}が渡すのは始まりの条件だけ。途中の進み具合は、保存から書き出したファイルで渡せる。`),
     h('div', { class: 'list' }, h('button', { onclick: showSaves }, '保存と読込'),
       h('button', { onclick: () => confirmBox('同じ条件で始め直す', '今の進行は自動保存から消える。', '始め直す', () => { ses = start(def, ses.playSeed); enter(); autosave(); }) }, '同じ条件で始め直す'),
       h('button', { onclick: () => confirmBox('同じ世界で運だけ変える', '今の進行は自動保存から消える。', '始め直す', () => { ses = start(def, newSeed()); enter(); autosave(); }) }, '同じ世界で、プレイシードだけ変える'),
       h('button', { onclick: () => confirmBox('別の世界へ', 'プレイシードを保ち、世界シードだけを変える。今の進行は自動保存から消える。', '生成する', () => generateWorld(newSeed(), ses.playSeed)) }, '世界シードだけ変える'),
       h('button', { 'aria-pressed': String(ui.muted), onclick: () => { ui.muted = !ui.muted; setMuted(ui.muted); render(); } }, ui.muted ? '音を出す' : '音を消す'),
-      h('button', { onclick: () => { writing.then(() => window.open('debug.html', '_blank', 'noopener')); } }, '検査室を開く（物語の秘密が見える）'), h('button', { onclick: toTitle }, 'タイトルへ')),
+      h('button', { onclick: openLaboratory }, '検査室を開く（物語の秘密が見える）'), h('button', { onclick: toTitle }, 'タイトルへ')),
   ], closeOverlay);
   render();
 }
@@ -115,9 +116,15 @@ async function showSaves() {
   ], closeOverlay);
   render();
 }
-function exportFile() {
-  const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(toSave(def, ses))], { type: 'application/json' })), download: `seisou-${def.worldSeed}-${ses.playSeed}.json` });
-  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+async function exportFile() {
+  const ok = await saveFile(`seisou-${def.worldSeed}-${ses.playSeed}.json`, JSON.stringify(toSave(def, ses)));
+  if (!ok) toast('書き出せなかった');
+}
+async function openLaboratory() {
+  await writing;
+  if (!hosted()) { window.open('debug.html', '_blank', 'noopener'); return; }
+  const { openLab } = await import('./debug/debug.js'); // the frame cannot open another tab
+  overlay = null; screen = 'lab'; openLab(() => { screen = 'game'; render(); });
 }
 async function importFile(e) {
   const f = e.target.files[0]; if (!f) return;

@@ -6,10 +6,11 @@ import { parseSeed } from '../core/rng.js';
 import { requestWorld } from '../worker/client.js';
 import { defaultPlaySeed } from '../generation/generate.js';
 import { start } from '../simulation/session.js';
+import { saveFile } from '../presentation/host.js';
 import { inspect, editProperty, editRelation, worldDump } from './inspect.js';
 
 const app = document.getElementById('app');
-let def = null, ses = null, tab = '概要', fired = [], message = '';
+let def = null, ses = null, tab = '概要', fired = [], message = '', back = null;
 const TABS = ['概要', '実体', '関係', '人物', '過去と秘密', '行動', '結末', '履歴'];
 // Every ID in a value becomes a link to its row.
 function linked(value) {
@@ -26,9 +27,9 @@ function apply(fn) { try { const r = fn(); ses = r.session; fired = r.fired; mes
 function editor(e) {
   return Object.entries(e.props).map(([k, v]) => h('div', {}, `${k}: `, typeof v === 'boolean' ? h('button', { onclick: () => apply(() => editProperty(def, ses, e.id, k, !v)) }, String(v)) : typeof v === 'number' ? h('input', { type: 'number', value: v, 'aria-label': k, onchange: (x) => apply(() => editProperty(def, ses, e.id, k, Number(x.target.value))) }) : linked(v)));
 }
-function save(name, text) { const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+const save = async (name, text) => { if (!(await saveFile(name, text))) { message = '書き出せなかった'; render(); } };
 function render() {
-  if (!def) { app.replaceChildren(h('main', { class: 'lab' }, h('h1', {}, '検査室'), h('p', {}, message || '読み込んでいる'), h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); make(e.target.w.value); } }, h('input', { type: 'text', name: 'w', 'aria-label': '世界シード', placeholder: '世界シード' }), h('button', {}, '生成して調べる')))); return; }
+  if (!def) { app.replaceChildren(h('main', { class: 'lab' }, h('h1', {}, '検査室'), back && h('button', { onclick: back }, 'ゲームへ戻る'), h('p', {}, message || '読み込んでいる'), h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); make(e.target.w.value); } }, h('input', { type: 'text', name: 'w', 'aria-label': '世界シード', placeholder: '世界シード' }), h('button', {}, '生成して調べる')))); return; }
   const x = inspect(def, ses);
   const body = {
     概要: () => [table(['項目', '値'], Object.entries({ シード: x.seeds, 生成パラメータ: x.params, 枠組み: x.frame, 評価: x.quality, 候補と棄却理由: x.report, 不採用の記録: x.notes, 初手の事故率: x.accident, 設定の作用先: x.influences }).map(([k, v]) => ({ cells: [h('strong', {}, k), v] }))), table(['法則', '内容'], x.laws.map((l) => ({ id: l.id, cells: [l.id, l] })))],
@@ -40,7 +41,7 @@ function render() {
     結末: () => table(['ID', '条件と判定', '発見・由来・喪失', '想定手順'], x.endings.map((e) => ({ id: e.id, cells: [`${e.id} ${e.type}`, { condition: e.condition, ok: e.ok, misses: e.misses, reads: e.reads }, { discovered: e.discovered, discoverWhen: e.discoverWhen, bornFrom: e.bornFrom, impossible: e.impossible }, e.plans ?? ''] }))),
     履歴: () => [table(['直近の連鎖', '前', '後'], fired.map((f) => ({ cells: [f.key, f.before ?? '', f.after ?? ''] }))), table(['ID', '変化'], x.history.map((c) => ({ id: c.id, cells: [c.id, c] })))],
   }[tab]();
-  app.replaceChildren(h('main', { class: 'lab' }, h('h1', {}, '検査室'), h('p', { class: 'dim' }, `「${def.subtitle}」の複製。ここでの編集は保存に影響しない。${message}`),
+  app.replaceChildren(h('main', { class: 'lab' }, h('h1', {}, '検査室'), back && h('button', { onclick: back }, 'ゲームへ戻る'), h('p', { class: 'dim' }, `「${def.subtitle}」の複製。ここでの編集は保存に影響しない。${message}`),
     h('div', { class: 'picks' }, TABS.map((t) => h('button', { 'aria-pressed': String(t === tab), class: t === tab ? 'primary' : '', onclick: () => { tab = t; render(); } }, t))),
     h('div', { class: 'row' }, h('button', { onclick: () => save(`world-${def.worldSeed}.json`, worldDump(def, ses)) }, '世界の全JSONを書き出す'), h('button', { onclick: () => save(`commands-${def.worldSeed}-${ses.playSeed}.json`, JSON.stringify({ version: def.version, worldSeed: def.worldSeed, playSeed: ses.playSeed, commands: ses.commands })) }, '操作列を書き出す')), ...[body].flat()));
 }
@@ -51,9 +52,16 @@ async function make(text, play = null) {
   if (!r.ok) { message = JSON.stringify(r.failures); render(); return; }
   def = r.definition; ses = start(def, play ?? defaultPlaySeed(GENERATOR_VERSION, w)); message = ''; render();
 }
-(async () => {
-  const s = parseShare(location.hash);
-  if (s) { make(s.w, s.p === null ? null : parseSeed(s.p)); return; }
+async function loadAuto() {
   try { const v = await readSlot('auto'); if (v) { const p = parseSave(v); def = p.definition; ses = p.session; } else message = '自動保存がない'; } catch { message = '自動保存を読めない'; }
   render();
-})();
+}
+// Opens inside the game page, where a second tab is not available.
+export function openLab(onBack) {
+  if (!document.querySelector('link[href="styles/debug.css"]')) document.head.append(h('link', { rel: 'stylesheet', href: 'styles/debug.css' }));
+  back = onBack; def = ses = null; fired = []; message = ''; tab = '概要'; loadAuto();
+}
+if (document.documentElement.dataset.page === 'lab') {
+  const s = parseShare(location.hash);
+  if (s) make(s.w, s.p === null ? null : parseSeed(s.p)); else loadAuto();
+}
