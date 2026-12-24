@@ -1,0 +1,386 @@
+// Session state machine: start, reduce(command), and everything that follows an intervention.
+import {
+  cloneState, ent, one, from, to, has, prop, alive, isFree, feels, ofKind, placeOf, passable, otherEnd, routesAt, applyOp,
+} from '../core/state.js';
+import { evaluate, utility, and, eq, or, rel } from '../core/expr.js';
+import { transact, settle } from '../core/physics.js';
+import { stream } from '../core/rng.js';
+import { solve, impossible, newBudget } from '../core/regress.js';
+import { SCHEMA_VERSION } from '../core/version.js';
+import { situations, cheapestOffer, askingPrice, known, itemWorth } from './actions.js';
+import { bestReaction } from './reactions.js';
+import { startEncounter, encounterActions } from './encounters.js';
+import { startBattle, reduceBattle } from '../combat/battle.js';
+import { makeEnemy } from '../combat/enemies.js';
+import { endingFrom, unmet, endingCandidates } from '../generation/endings.js';
+
+const clone = (x) => structuredClone(x);
+
+export function start(def, playSeed) {
+  const S = cloneState(def.initial), hero = def.hero, here = placeOf(S, hero);
+  const ses = {
+    schemaVersion: SCHEMA_VERSION, generatorVersion: def.version, worldSeed: def.worldSeed, playSeed, S,
+    deck: def.deck.map((defId, i) => ({ id: `ci${i + 1}`, defId, numericUpgrades: 0, ownedBy: hero, sourceLink: def.cards[defId].sourceId })), nextCard: def.deck.length + 1,
+    history: [], counters: { intervention: 0, encounter: 0, battle: 0, change: 0, ending: 0 }, endings: def.endings.map((e) => ({ ...clone(e), discovered: false, satisfied: false, lost: null, confirmed: false })),
+    seen: [], visited: [], knownPlaces: [], recentRoutes: [], prevented: [], memories: [], stats: { battlesWon: 0, battlesLost: 0, moves: 0 },
+    commands: [], notice: null, pending: null, queue: [], battle: null, last: [], over: null,
+  };
+  syncDeck(ses, def);
+  // What the hero already knows follows from origin and need, not from the solution.
+  for (const v of ent(S, hero).values) for (const id of [v.about]) if (S.ents[id]) see(ses, id);
+  for (const p of [ent(S, hero).home, here]) learnPlace(ses, p);
+  observe(ses, def);
+  refreshEndings(ses, def, null);
+  const first = situations(ses, def)[0];
+  if (first) ses.pending = { type: 'event', event: first.id, intro: true };
+  return ses;
+}
+const see = (ses, id) => { if (id && !ses.seen.includes(id)) ses.seen.push(id); };
+const learnPlace = (ses, p) => { if (!ses.knownPlaces.includes(p)) ses.knownPlaces.push(p); see(ses, p); };
+
+export function observe(ses, def) {
+  const S = ses.S, here = placeOf(S, def.hero);
+  if (!ses.visited.includes(here)) ses.visited.push(here);
+  learnPlace(ses, here);
+  for (const c of ses.history) if (!c.seen && c.place === here) c.found = true; // traces of what happened while away
+  for (const r of routesAt(S, here)) { see(ses, r); learnPlace(ses, otherEnd(S, r, here)); for (const b of to(S, 'blocks', r)) see(ses, b.from); }
+  for (const kind of ['person', 'facility', 'source', 'item', 'phenomenon', 'office']) for (const id of ofKind(S, kind)) if (placeOf(S, id) === here && (kind !== 'office' || one(S, 'heldBy', id))) see(ses, id);
+  // Learning about something also puts it on the hero's mental map.
+  for (const i of ofKind(S, 'info')) if (known(S, i)) {
+    const e = ent(S, i), h = def.past.find((x) => x.id === e.change);
+    for (const id of [h?.actor, h?.target, h?.facility, h?.gainer, h?.reason?.phenomenon && e.fact === 'motive' ? h.reason.phenomenon : null, e.holder, e.route]) if (id && S.ents[id]) { see(ses, id); const p = placeOf(S, id); if (p) learnPlace(ses, p); }
+  }
+  for (const id of ses.seen) if (S.ents[id]?.kind === 'facility') { const p = placeOf(S, id); if (p && !ses.knownPlaces.includes(p)) ses.knownPlaces.push(p); }
+}
+
+// Keeps cards and abilities consistent with ownership and companionship.
+export function syncDeck(ses, def) {
+  const S = ses.S, hero = def.hero;
+  const wanted = [...to(S, 'ownedBy', hero).map((r) => r.from).filter((i) => ent(S, i).battle).map((i) => `cd:it:${i}`), ...to(S, 'accompanies', hero).map((r) => `cd:pe:${r.from}`)].filter((c) => def.cards[c]);
+  ses.deck = ses.deck.filter((c) => !['item', 'person'].includes(def.cards[c.defId].kind) || wanted.includes(c.defId));
+  for (const c of wanted) if (!ses.deck.some((x) => x.defId === c)) gainCard(ses, def, c);
+  const caps = [], seen = new Set();
+  for (const c of ses.deck) { const d = def.cards[c.defId]; for (const cap of d.caps) { const k = JSON.stringify(cap); if (!seen.has(k)) { seen.add(k); caps.push({ ...cap, sourceId: d.sourceId, cardName: d.name }); } } }
+  ent(S, hero).caps = caps;
+}
+function gainCard(ses, def, defId) { ses.deck.push({ id: `ci${ses.nextCard++}`, defId, numericUpgrades: 0, ownedBy: def.hero, sourceLink: def.cards[defId].sourceId }); }
+
+// --- Interventions ----------------------------------------------------------
+function commitChange(ses, def, spec) {
+  const S = ses.S, hero = def.hero, here = placeOf(S, hero);
+  const folk = ofKind(S, 'person').filter((p) => alive(S, p));
+  const before = Object.fromEntries(folk.map((p) => [p, utility(S, p)]));
+  const r = transact(S, def, spec.ops);
+  if (!r.ok) return { ok: false, reason: r.reason };
+  const actor = spec.actor, site = spec.site ?? here;
+  const witnesses = folk.filter((p) => alive(S, p) && placeOf(S, p) === site && p !== actor && !(spec.hidden && p === spec.evades));
+  const shift = Object.fromEntries(folk.filter((p) => alive(S, p)).map((p) => [p, utility(S, p) - before[p]]));
+  const feelLog = [];
+  // Only people who can tell who did it change their mind about them.
+  for (const p of folk) if (alive(S, p) && p !== actor && Math.abs(shift[p]) >= 3 && ((witnesses.includes(p) && !spec.hidden) || spec.consent === p)) applyOp(S, { op: 'feel', from: p, to: actor, delta: Math.max(-40, Math.min(35, Math.round(shift[p] * 0.6))) }, feelLog);
+  settle(S, def, feelLog);
+  const c = {
+    id: `ch${++ses.counters.change}`, intervention: ses.counters.intervention, actor, kind: spec.kind, target: spec.target ?? null, facility: spec.delta?.facility ?? null, loser: spec.delta?.loser ?? null, person: spec.delta?.person ?? spec.person ?? null, hero,
+    means: spec.means?.type ?? 'direct', via: spec.means?.via ?? null, ops: spec.ops, diff: [...r.log, ...feelLog].filter((d) => d.k !== 'ent').map((d) => (d.k === 'prop' ? { key: `${d.id}.${d.key}`, before: d.before ?? null, after: d.after ?? null } : { key: d.id, before: d.before ? (d.before.value ?? true) : null, after: d.after ? (d.after.value ?? true) : null })),
+    causedBy: spec.causedBy ?? [], enabledBy: spec.enabledBy ?? [], motiveIds: spec.motiveIds ?? [], observers: witnesses, public: Boolean(spec.public), place: site, seen: site === here || actor === hero, label: spec.label ?? null,
+  };
+  c.enabledBy = [...c.enabledBy, ...enablers(ses, spec)];
+  ses.history.push(c);
+  syncDeck(ses, def);
+  return { ok: true, change: c, shift, log: r.log };
+}
+// Earlier changes that produced a fact which this one relied upon.
+const enablers = (ses, spec) => { const ids = [spec.target, spec.actor, spec.means?.via, spec.delta?.facility].filter(Boolean); return ses.history.filter((h) => h.diff.some((d) => ids.some((i) => d.key.startsWith(`${i}.`) || d.key.includes(`:${i}>`)))).slice(-3).map((h) => h.id); };
+
+function intervene(ses, def, action) {
+  ses.counters.intervention++;
+  ses.prevented = [];
+  const res = commitChange(ses, def, { ...action, actor: def.hero, motiveIds: ent(ses.S, def.hero).values.filter((v) => !evaluate(ses.S, v.desired) && JSON.stringify(v.desired).includes(`"${action.target}"`)).map((v) => v.id) });
+  if (!res.ok) return res;
+  ses.last = [res.change.id];
+  const affected = Object.keys(res.shift).filter((p) => Math.abs(res.shift[p]) >= 1 || res.change.observers.includes(p)).sort();
+  thanks(ses, def, res);
+  remember(ses, def, action, res);
+  runReactions(ses, def, { queue: affected, acted: [], cause: res.change.id });
+  return res;
+}
+// People who were greatly helped and saw by whom part with something they do not need.
+function thanks(ses, def, res) {
+  const S = ses.S, hero = def.hero;
+  if (res.change.kind === 'recruit' || res.change.kind === 'service') return;
+  const p = Object.keys(res.shift).filter((x) => x !== hero && res.shift[x] >= 22 && res.change.observers.includes(x) && isFree(S, x)).sort((a, b) => res.shift[b] - res.shift[a])[0];
+  if (!p) return;
+  const gift = to(S, 'ownedBy', p).map((r) => r.from).find((i) => ['goods', 'gear'].includes(ent(S, i).role));
+  const coin = Math.min(prop(S, p, 'coin') ?? 0, 15);
+  if (gift) ses.queue.push({ type: 'offer', reason: 'thanks', from: p, item: gift, ops: [{ op: 'move', type: 'ownedBy', from: gift, to: hero }], card: ent(S, gift).battle ? `cd:it:${gift}` : null });
+  else if (coin) commitChange(ses, def, { actor: p, kind: 'thanks', target: p, ops: [{ op: 'add', id: p, key: 'coin', delta: -coin }, { op: 'add', id: hero, key: 'coin', delta: coin }], causedBy: [res.change.id] });
+}
+// Doing something for the first time can become a card, always offered and never forced.
+function remember(ses, def, action, res) {
+  const key = action.battle ? 'fight' : ['mend', 'unseal', 'heal', 'quell', 'install'].includes(action.kind) ? 'mend' : ['tell', 'publish'].includes(action.kind) ? 'truth' : ['reconcile', 'give', 'staff'].includes(action.kind) ? 'bond' : null;
+  const lost = Object.values(res.log).some((d) => d.key === 'alive' && d.after === false && feels(ses.S, def.hero, d.id) >= 45);
+  for (const k of [key, lost ? 'loss' : null]) if (k && !ses.memories.includes(k)) { ses.memories.push(k); ses.queue.push({ type: 'offer', reason: 'memory', card: `cd:ex:${k}` }); }
+}
+
+export function runReactions(ses, def, state) {
+  const S = ses.S, hero = def.hero;
+  for (let guard = 0; state.queue.length && guard < 40; guard++) {
+    const best = state.queue.filter((p) => !state.acted.includes(p)).map((p) => bestReaction(S, def, p)).filter((a) => a && !ses.prevented.includes(`${a.who}|${a.key}`)).sort((a, b) => b.score - a.score || (a.who < b.who ? -1 : 1))[0];
+    if (!best) break;
+    const seenHere = best.site === placeOf(S, hero) || placeOf(S, best.who) === placeOf(S, hero);
+    if (best.severe && seenHere && !state.allowed?.includes(best.who)) { ses.pending = { type: 'intercept', act: best, resume: state }; return; }
+    execute(ses, def, best, state);
+  }
+  finishIntervention(ses, def);
+}
+function execute(ses, def, act, state) {
+  state.acted.push(act.who); // at most one voluntary act per person and intervention
+  const res = commitChange(ses, def, { ...act, actor: act.who, kind: act.delta.kind, target: act.delta.target, ops: act.ops, motiveIds: [act.valueId], causedBy: [state.cause] });
+  if (!res.ok) return;
+  ses.last.push(res.change.id);
+  for (const p of Object.keys(res.shift).sort()) if (Math.abs(res.shift[p]) >= 1 && !state.queue.includes(p)) state.queue.push(p);
+}
+function finishIntervention(ses, def) {
+  const S = ses.S;
+  // Companions keep their own judgement and may walk away.
+  for (const r of to(S, 'accompanies', def.hero)) if (feels(S, r.from, def.hero) <= -10) {
+    const here = placeOf(S, def.hero);
+    const res = commitChange(ses, def, { actor: r.from, kind: 'part', target: r.from, ops: [{ op: 'unlink', type: 'accompanies', from: r.from, to: def.hero }, { op: 'move', type: 'at', from: r.from, to: here }] });
+    if (res.ok) ses.last.push(res.change.id);
+  }
+  observe(ses, def);
+  refreshEndings(ses, def, ses.last[0]);
+  advance(ses, def);
+}
+function advance(ses, def) {
+  if (ses.pending || ses.over) return;
+  while (ses.queue.length) {
+    const next = ses.queue.shift();
+    if (next.type === 'offer' && next.item && one(ses.S, 'ownedBy', next.item) !== next.from) continue;
+    ses.pending = next;
+    return;
+  }
+  if (ses.last.length) ses.pending = { type: 'report', changes: ses.last };
+}
+
+// --- Endings ------------------------------------------------------------------
+export function refreshEndings(ses, def, causeId) {
+  const S = ses.S, hero = def.hero;
+  const news = [];
+  if (causeId) {
+    adoptValues(ses, def);
+    const found = [];
+    for (const p of ofKind(S, 'person')) if (p !== hero && alive(S, p) && feels(S, p, hero) >= 50 && feels(S, hero, p) >= 0) { // a trusted person's wish becomes a shared one
+      const v = unmet(S, p).filter((x) => x.importance >= 40 && !['grudge', 'secret', 'claim'].includes(x.kind)).sort((a, b) => b.importance - a.importance)[0];
+      if (v) found.push(endingFrom(S, [{ p, v }], 'shared', { cause: null }));
+    }
+    for (const o of ofKind(S, 'office')) if (one(S, 'heldBy', o) === hero) {
+      const f = ofKind(S, 'facility').filter((x) => !ent(S, x).cell && ent(S, x).need && ses.seen.includes(x));
+      if (f.length) found.push(endingFrom(S, [{ p: hero, v: { id: `ru:${o}`, kind: 'rule', about: o, importance: 60, reasons: [{ type: 'duty' }], desired: and(rel('heldBy', o, hero), ...f.slice(0, 2).map((x) => eq(x, 'working', true))) } }], 'rule', { cause: null }));
+    }
+    found.push(...endingCandidates(S, def, hero).filter((e) => e.type === 'own'));
+    for (const e of found) {
+      if (news.length >= 2 || ses.endings.length >= 9) break;
+      const sig = JSON.stringify(e.condition);
+      if (ses.endings.some((x) => JSON.stringify(x.condition) === sig) || evaluate(S, e.condition)) continue;
+      const budget = { ...newBudget(), nodes: 300 };
+      const way = solve(S, def, e.condition, budget);
+      if (!way.ok || Math.min(...way.plans.map((x) => x.length)) < 2) continue; // a wish granted by one act is not an ending
+      const x = { ...e, id: `en-n${++ses.counters.ending}`, discovered: true, satisfied: false, lost: null, confirmed: false, bornFrom: causeId, plans: undefined };
+      ses.endings.push(x); news.push({ id: x.id, how: 'born' });
+    }
+  }
+  for (const e of ses.endings) {
+    const was = { discovered: e.discovered, lost: Boolean(e.lost), satisfied: e.satisfied };
+    e.satisfied = Boolean(evaluate(S, e.condition));
+    e.lost = impossible(S, e.condition);
+    e.discovered ||= e.satisfied || (e.discoverWhen ? Boolean(evaluate(S, e.discoverWhen)) : false);
+    if (!was.discovered && e.discovered) news.push({ id: e.id, how: 'found' });
+    if (e.discovered && !was.lost && e.lost) news.push({ id: e.id, how: 'lost' });
+    if (e.discovered && !was.satisfied && e.satisfied) news.push({ id: e.id, how: 'ready' });
+  }
+  ses.endingNews = news;
+}
+function adoptValues(ses, def) { // bonds formed on the road become values of their own
+  const S = ses.S, hero = def.hero, e = ent(S, hero);
+  for (const p of ofKind(S, 'person')) if (alive(S, p) && feels(S, p, hero) >= 55 && feels(S, hero, p) < 45) {
+    applyOp(S, { op: 'feel', from: hero, to: p, delta: 50 - feels(S, hero, p) }, []);
+    if (!e.values.some((v) => v.about === p)) e.values.push({ id: `va-n${p}`, kind: 'loved', desired: and(eq(p, 'alive', true), eq(p, 'ailing', false)), importance: 50, reasons: [{ type: 'bond', who: p }], about: p });
+  }
+  for (const h of ses.history) if (h.kind === 'slay' && h.actor !== hero && h.seen && feels(S, hero, h.target) >= 45 && alive(S, h.actor) && !e.values.some((v) => v.id === `va-j${h.actor}`)) {
+    const cell = ofKind(S, 'facility').find((f) => ent(S, f).cell);
+    e.values.push({ id: `va-j${h.actor}`, kind: 'justice', desired: cell ? or(rel('confinedIn', h.actor), eq(h.actor, 'alive', false)) : eq(h.actor, 'alive', false), importance: 70, reasons: [{ type: 'grief', who: h.target, by: h.actor }], about: h.actor });
+  }
+}
+
+// --- Battle glue ----------------------------------------------------------------
+function enterBattle(ses, def, foe, onWin) {
+  const id = `bt${++ses.counters.battle}`;
+  ses.pending = { type: 'prepare', foe, onWin, battleId: id };
+}
+function beginBattle(ses, def) {
+  const { foe, battleId } = ses.pending;
+  ses.battle = startBattle(def, ses.deck, makeEnemy(def, ses.S, foe), battleId, { v: def.version, w: def.worldSeed, p: ses.playSeed });
+}
+
+// --- Reducer ----------------------------------------------------------------------
+export function reduce(def, prev, cmd) {
+  const ses = clone(prev);
+  ses.notice = null;
+  ses.commands.push(cmd);
+  const fail = (reason) => ({ session: prev, changes: [], error: reason });
+  const done = () => ({ session: ses, changes: ses.history.slice(prev.history.length), error: null });
+  if (ses.over) return fail('この物語はもう結ばれている');
+  const S = ses.S, hero = def.hero, P = ses.pending;
+
+  if (ses.battle) {
+    if (cmd.type === 'play' || cmd.type === 'endTurn') { const b = reduceBattle(def, ses.battle, cmd); if (b === ses.battle) return fail('そのカードは今使えない'); ses.battle = b; return done(); }
+    if (cmd.type === 'retry' && ses.battle.outcome !== 'won') { beginBattle(ses, def); ses.stats.battlesLost += prev.battle.outcome === 'lost' ? 1 : 0; return done(); }
+    if (cmd.type === 'retreat' && ses.battle.outcome !== 'won') { ses.battle = null; const o = P.onWin; ses.pending = o.type === 'encounter' ? o.back : o.type === 'intercept' ? o.back : o.type === 'act' ? { type: 'event', event: o.event } : null; return done(); }
+    if (cmd.type === 'claim' && ses.battle.outcome === 'won') {
+      ses.battle = null; ses.stats.battlesWon++; ses.pending = null;
+      const o = P.onWin;
+      if (o.type === 'act') { const r = intervene(ses, def, o.action); if (!r.ok) return fail('状況が変わり、もう実行できない'); }
+      if (o.type === 'encounter') resolveEncounter(ses, def, o.back, o.action);
+      if (o.type === 'intercept') stopAct(ses, def, o.back, 'force');
+      return done();
+    }
+    return fail('戦闘中は選べない');
+  }
+
+  switch (cmd.type) {
+    case 'open': { if (P && P.type !== 'event' && P.type !== 'report') return fail('先に目の前のことを決める必要がある'); if (!situations(ses, def).some((e) => e.id === cmd.event)) return fail('その出来事はもうない'); ses.pending = { type: 'event', event: cmd.event }; return done(); }
+    case 'close': if (!P || !['event', 'report'].includes(P.type)) return fail('閉じられない'); ses.pending = null; if (P.type === 'report') { ses.last = []; ses.endingNews = []; } return done();
+    case 'act': {
+      if (P?.type !== 'event') return fail('選べる出来事が開かれていない');
+      const ev = situations(ses, def).find((e) => e.id === P.event), a = ev?.actions.find((x) => x.id === cmd.action);
+      if (!a || a.disabled) return fail(a?.disabled ?? 'その選択肢は、もう成り立たない');
+      let action = a;
+      if (cmd.offer) { // manual exchange: the same acceptance test is used here as in the proposal
+        const o = manualOffer(ses, def, a, cmd.offer); if (!o.ok) return fail(o.why);
+        action = { ...a, ops: [...o.ops, ...(a.delta?.ops ?? a.ops)] };
+      }
+      if (a.battle) { enterBattle(ses, def, a.battle, { type: 'act', action, event: P.event }); return done(); }
+      if (a.special) return special(ses, def, a, done, fail);
+      ses.pending = null;
+      const r = intervene(ses, def, action);
+      return r.ok ? done() : fail('条件が変わり、実行できなかった');
+    }
+    case 'choose': {
+      if (P?.type !== 'choose') return fail('選ぶものがない');
+      if (!cmd.card) { ses.pending = null; return done(); }
+      const i = ses.deck.findIndex((c) => c.id === cmd.card); if (i < 0) return fail('そのカードはない');
+      const c = ses.deck[i], d = def.cards[c.defId];
+      if (P.purpose === 'hone' && c.numericUpgrades >= 3) return fail('これ以上は鍛えられない');
+      const ops = [...P.ops];
+      if (P.purpose === 'relinquish') {
+        if (ses.deck.filter((x) => !def.cards[x.defId].passive).length <= 5) return fail('これ以上手放すと戦えない');
+        if (d.kind === 'item') ops.push({ op: 'move', type: 'ownedBy', from: d.sourceId, to: P.with });
+        if (d.kind === 'person') ops.push({ op: 'unlink', type: 'accompanies', from: d.sourceId, to: hero }, { op: 'move', type: 'at', from: d.sourceId, to: placeOf(S, hero) });
+      }
+      if (P.purpose === 'hone') ses.deck[i].numericUpgrades++; else ses.deck.splice(i, 1);
+      if (P.purpose === 'relinquish' && !ses.deck.some((x) => def.cards[x.defId].effects.some((e) => e.op === 'damage') && !def.cards[x.defId].guard && def.cards[x.defId].cost <= def.scale.energy)) return fail('戦う手段が残らない');
+      ses.pending = null;
+      const r = intervene(ses, def, { kind: 'service', target: P.with, ops, means: { type: 'bargain' }, label: P.purpose === 'hone' ? `「${d.name}」を鍛えた` : `「${d.name}」を手放した` });
+      return r.ok ? done() : fail('支払いができない');
+    }
+    case 'offer': {
+      if (P?.type !== 'offer') return fail('申し出はない');
+      ses.pending = null;
+      if (cmd.accept) { if (P.ops) commitChange(ses, def, { actor: P.from, kind: 'give', target: P.item, person: hero, ops: P.ops }); else gainCard(ses, def, P.card); syncDeck(ses, def); }
+      advance(ses, def); return done();
+    }
+    case 'respond': {
+      if (P?.type !== 'intercept') return fail('止めるべき行いはない');
+      const o = interceptOptions(ses, def, P).find((x) => x.id === cmd.option); if (!o || o.disabled) return fail('その手は使えない');
+      if (o.id === 'force') { enterBattle(ses, def, P.act.who, { type: 'intercept', back: P }); return done(); }
+      ses.pending = null;
+      if (o.id === 'allow') { execute(ses, def, P.act, P.resume); runReactions(ses, def, P.resume); } else stopAct(ses, def, P, o.id);
+      return done();
+    }
+    case 'move': {
+      if (P && !['event', 'report'].includes(P.type)) return fail('先に目の前のことを決める必要がある');
+      const here = placeOf(S, hero);
+      if (!routesAt(S, here).includes(cmd.route)) return fail('ここからは行けない');
+      if (!passable(S, cmd.route)) return fail('道がふさがっている');
+      ses.last = []; ses.endingNews = []; ses.pending = null; ses.counters.encounter++;
+      const meet = startEncounter(ses, def, cmd.route);
+      if (meet) ses.pending = { type: 'encounter', route: cmd.route, ...meet }; else arrive(ses, def, cmd.route);
+      return done();
+    }
+    case 'encounter': {
+      if (P?.type !== 'encounter') return fail('道中の出来事はない');
+      const a = encounterActions(ses, def, P).find((x) => x.id === cmd.action); if (!a || a.disabled) return fail('その手は使えない');
+      if (a.battle) { enterBattle(ses, def, a.battle, { type: 'encounter', back: P, action: a }); return done(); }
+      ses.pending = null; resolveEncounter(ses, def, P, a); return done();
+    }
+    case 'fight': if (P?.type !== 'prepare') return fail('相手がいない'); beginBattle(ses, def); return done();
+    case 'withdraw': { if (P?.type !== 'prepare') return fail('相手がいない'); const o = P.onWin; ses.pending = o.back ?? (o.event ? { type: 'event', event: o.event } : null); return done(); }
+    case 'finalize': {
+      if (P && !['event', 'report'].includes(P.type)) return fail('先に目の前のことを決める必要がある');
+      const e = ses.endings.find((x) => x.id === cmd.ending);
+      if (!e?.discovered || !evaluate(S, e.condition)) return fail('この結末の条件は、まだ満たされていない');
+      if (placeOf(S, hero) !== e.finalAction.place) return fail('見届ける場所にいない');
+      e.confirmed = true; e.satisfied = true;
+      ses.history.push({ id: `ch${++ses.counters.change}`, intervention: ++ses.counters.intervention, actor: hero, kind: 'finalize', target: e.finalAction.about, ops: [], diff: [], causedBy: [], enabledBy: ses.history.slice(-1).map((h) => h.id), motiveIds: e.goals.map((g) => g.valueId), observers: [], public: true, place: placeOf(S, hero), seen: true, means: 'direct' });
+      ses.over = { ending: e.id }; ses.pending = null;
+      return done();
+    }
+    default: return fail('不明な操作');
+  }
+}
+function special(ses, def, a, done, fail) {
+  if (a.special.type === 'learn') {
+    ses.pending = null; gainCard(ses, def, a.special.card);
+    const r = intervene(ses, def, { ...a, label: `「${def.cards[a.special.card].name}」を習った` });
+    return r.ok ? done() : fail('支払いができない');
+  }
+  ses.pending = { type: 'choose', purpose: a.special.type, ops: a.ops, with: a.means.with };
+  return done();
+}
+export function manualOffer(ses, def, action, offer) {
+  const S = ses.S, hero = def.hero, who = action.consent, coins = Number(offer.coin ?? 0);
+  if (!who || !action.tradable || !Number.isInteger(coins) || coins < 0 || coins > (prop(S, hero, 'coin') ?? 0)) return { ok: false, why: '差し出せない条件がある' };
+  const items = [...new Set(offer.items ?? [])];
+  if (items.some((i) => one(S, 'ownedBy', i) !== hero)) return { ok: false, why: '持っていない品がある' };
+  const total = coins + items.reduce((n, i) => n + itemWorth(S, i, who), 0);
+  if (total < action.price) return { ok: false, why: `${ent(S, who).name}は首を縦に振らない。まだ釣り合わないようだ` };
+  return { ok: true, ops: [...(coins ? [{ op: 'add', id: hero, key: 'coin', delta: -coins }, { op: 'add', id: who, key: 'coin', delta: coins }] : []), ...items.map((i) => ({ op: 'move', type: 'ownedBy', from: i, to: who }))] };
+}
+export function interceptOptions(ses, def, P) {
+  const S = ses.S, who = P.act.who, caps = ent(S, def.hero).caps.map((c) => c.op), n = ent(S, who).name;
+  return [
+    ...(feels(S, who, def.hero) >= 25 ? [{ id: 'trust', label: `${n}に思いとどまるよう頼む` }] : []),
+    ...(caps.includes('debate') ? [{ id: 'debate', label: `${n}に理を説いて止める` }] : []),
+    ...(caps.includes('calm') ? [{ id: 'calm', label: `${n}の怒りを鎮める` }] : []),
+    { id: 'force', label: `${n}と戦って止める`, battle: who }, { id: 'allow', label: '見過ごす' },
+  ];
+}
+function stopAct(ses, def, P, how) {
+  ses.prevented.push(`${P.act.who}|${P.act.key}`);
+  P.resume.acted.push(P.act.who);
+  ses.pending = null;
+  const res = commitChange(ses, def, { actor: def.hero, kind: 'stop', target: P.act.who, delta: P.act.delta, ops: how === 'force' ? [{ op: 'feel', from: P.act.who, to: def.hero, delta: -30 }, { op: 'set', id: P.act.who, key: 'illness', value: true }] : [{ op: 'feel', from: P.act.who, to: def.hero, delta: -5 }], means: { type: how }, causedBy: [P.resume.cause], label: 'stop' });
+  if (res.ok) ses.last.push(res.change.id);
+  runReactions(ses, def, P.resume);
+}
+function arrive(ses, def, route) {
+  const S = ses.S, here = placeOf(S, def.hero);
+  if (!passable(S, route)) { ses.notice = '道がふさがり、引き返すほかなかった'; return; }
+  transact(S, def, [{ op: 'move', type: 'at', from: def.hero, to: otherEnd(S, route, here) }]);
+  ses.stats.moves++;
+  ses.recentRoutes = [route, ...ses.recentRoutes].slice(0, 4);
+  observe(ses, def); refreshEndings(ses, def, null);
+}
+function resolveEncounter(ses, def, P, a) {
+  const before = ses.pending;
+  if (a.ops?.length) {
+    ses.counters.intervention++;
+    const res = commitChange(ses, def, { ...a, actor: def.hero, site: placeOf(ses.S, def.hero) });
+    if (res.ok) { ses.last = [res.change.id]; remember(ses, def, a, res); refreshEndings(ses, def, res.change.id); }
+  }
+  ses.pending = before;
+  if (!a.back) arrive(ses, def, P.route);
+  advance(ses, def);
+}
+export { situations, stream, cheapestOffer, askingPrice, from, has };

@@ -1,0 +1,50 @@
+// Runs the real entry point against a minimal DOM stand-in. Layout is not covered here.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+class Node { constructor() { this.childNodes = []; this.parentNode = null; } }
+class Text extends Node { constructor(t) { super(); this.textContent = t; } }
+class Element extends Node {
+  constructor(tag) { super(); this.tag = tag; this.attrs = {}; this.on = {}; this.style = { setProperty() {} }; this.classList = { add() {}, remove() {} }; }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  addEventListener(k, f) { this.on[k] = f; }
+  append(...l) { for (const c of l) { assert.ok(c instanceof Node, 'only nodes are appended'); this.childNodes.push(c); c.parentNode = this; } }
+  replaceChildren(...l) { this.childNodes = []; this.append(...l); }
+  get textContent() { return this.childNodes.map((c) => c.textContent).join(''); }
+  set textContent(t) { this.childNodes = [new Text(t)]; }
+  get children() { return this.childNodes.filter((c) => c instanceof Element); }
+  *all() { for (const c of this.children) { yield c; yield* c.all(); } }
+  matches(q) { return q.startsWith('.') ? (this.attrs.class ?? '').split(' ').includes(q.slice(1)) : this.tag === q; }
+  querySelector(q) { return [...this.all()].find((e) => e.matches(q)) ?? null; }
+  querySelectorAll(q) { return [...this.all()].filter((e) => e.matches(q)); }
+  closest() { return null; } focus() {} scrollIntoView() {} remove() {}
+  getBoundingClientRect() { return { width: 0, height: 0 }; }
+}
+const app = new Element('div'), toast = new Element('div');
+Object.assign(globalThis, {
+  Node, document: { getElementById: (id) => (id === 'app' ? app : toast), createElement: (t) => new Element(t), createElementNS: (_n, t) => new Element(t), createTextNode: (t) => new Text(t), documentElement: new Element('html'), body: new Element('body'), activeElement: null },
+  location: { hash: '#v=1&w=9&p=5', origin: 'http://localhost', pathname: '/' }, history: { replaceState(_a, _b, u) { globalThis.location.hash = u; } }, addEventListener() {},
+});
+document.documentElement.removeAttribute = () => {};
+const settle = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const buttons = () => app.querySelectorAll('button').filter((b) => !('disabled' in b.attrs));
+const press = (b) => b.on.click({ target: b, currentTarget: b, preventDefault() {} });
+
+test('the whole interface can be driven from the title into play, menus and combat', async () => {
+  await import('../src/main.js'); await settle(5);
+  assert.match(app.textContent, /星霜異聞録/);
+  const form = app.querySelector('form');
+  form.on.submit({ preventDefault() {}, target: { w: { value: '-3' }, p: { value: '' } } }); assert.match(app.textContent, /0から4294967295/);
+  app.querySelector('form').on.submit({ preventDefault() {}, target: { w: { value: '9' }, p: { value: '5' } } });
+  for (let i = 0; i < 600 && !app.querySelector('.field'); i++) await settle(50);
+  assert.ok(app.querySelector('.field'), 'generation without a Worker finished'); assert.equal(location.hash, '#v=1&w=9&p=5'); assert.match(app.textContent, /手立て/);
+  const seen = new Set(); let n = 7;
+  for (let i = 0; i < 1100; i++) {
+    for (const k of ['battle', 'dialog', 'trade', 'epilogue', 'sheet', 'hand']) if (app.querySelector(`.${k}`)) seen.add(k);
+    assert.doesNotMatch(app.textContent, /undefined|NaN|\[object|null/, 'no leaked values');
+    const list = buttons().filter((b) => !/タイトルへ|検査室|書き出す|別の世界|世界シードだけ|共有URL|シードをコピー|始め直す|プレイシードだけ|見届ける/.test(b.textContent));
+    n = Math.imul(n, 48271) >>> 0; const inBox = app.querySelectorAll('.dialog').at(-1); const pool = inBox ? list.filter((b) => { for (let x = b; x; x = x.parentNode) if (x === inBox) return true; return false; }) : list;
+    assert.ok(pool.length, 'there is always something to press'); const fight = i % 4 === 0 && pool.find((b) => /^戦い|戦いを始める/.test(b.textContent)); press(fight || pool[n % pool.length]); if (i % 40 === 0) await settle(1);
+  }
+  for (const k of ['battle', 'dialog', 'trade', 'sheet', 'hand']) assert.ok(seen.has(k), k);
+});
