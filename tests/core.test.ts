@@ -243,8 +243,10 @@ test("palettes keep readable contrast", () => {
       accent: r.int(360),
       light: r.chance(0.5),
       glow: r.next(),
+      ground: { hue: r.int(360), sat: r.next() * 0.45 },
+      gap: { hue: r.int(360), sat: r.next() * 0.45 },
     });
-    for (const bg of ["bg", "panel", "raise"] as const)
+    for (const bg of ["bg", "panel", "raise", "ground", "gap"] as const)
       for (const c of ["ink", "dim", "accent", "mark", "bad", "good"] as const)
         assert.ok(contrast(p[c], p[bg]) >= 4.5, `${c} on ${bg}`);
     assert.ok(contrast(p["on-accent"], p.accent) >= 4.5);

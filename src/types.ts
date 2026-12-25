@@ -516,6 +516,19 @@ export type Terrain =
   | "reed"
   | "grid"
   | "scale";
+// How the known parts of a world are drawn on the map.
+export type Landform = "isle" | "haze" | "land" | "hollow" | "block";
+export interface Tint {
+  hue: number;
+  sat: number;
+}
+export interface MediumLook {
+  form: Landform;
+  hue: number; // base hue of the screens
+  light: number; // chance of a light theme
+  ground: Tint; // around known places
+  gap: Tint; // everything between them
+}
 export interface Medium {
   id: string;
   word: string;
@@ -526,6 +539,7 @@ export interface Medium {
   spans: string[];
   beasts: string[];
   terrain: Terrain;
+  look: MediumLook;
 }
 export interface Principle {
   id: string;
@@ -661,6 +675,9 @@ export type CandidateFailure = Failure & { candidate: number; attempt: number };
 export interface Visual {
   hue: number;
   accent: number;
+  form: Landform;
+  ground: Tint;
+  gap: Tint;
   light: boolean;
   geometry: number;
   rough: number;

@@ -250,7 +250,8 @@ export function layout(b: Builder) {
 
 export function look(b: Builder) {
   const r = b.rng("visual"),
-    tags = b.def.frame.tags;
+    { medium, tags } = b.def.frame,
+    own = tags.filter((t) => !medium.tags.includes(t));
   const hueOf: Record<string, number> = {
     heat: 18,
     light: 48,
@@ -270,11 +271,23 @@ export function look(b: Builder) {
     thread: 310,
     wind: 165,
   };
-  const base = hueOf[r.pick(tags)] ?? 200;
+  // The medium sets the scene; what the world runs on sets the accent.
+  const drift = r.range(-12, 12),
+    turn = (hue: number) => (hue + drift + 360) % 360,
+    hue = turn(medium.look.hue);
+  let accent =
+    ((hueOf[r.pick(own.length ? own : tags)] ?? 200) + r.range(-10, 10) + 360) %
+    360;
+  const apart = Math.abs(accent - hue);
+  if (Math.min(apart, 360 - apart) < 40)
+    accent = (hue + r.pick([150, 180, 210])) % 360;
   b.def.visual = {
-    hue: (base + r.range(-14, 14) + 360) % 360,
-    accent: (base + r.pick([32, 150, 180, 210]) + 360) % 360,
-    light: r.chance(0.3),
+    hue,
+    accent,
+    form: medium.look.form,
+    ground: { ...medium.look.ground, hue: turn(medium.look.ground.hue) },
+    gap: { ...medium.look.gap, hue: turn(medium.look.gap.hue) },
+    light: r.chance(medium.look.light),
     geometry: r.next(),
     rough: r.next(),
     glow: r.next(),

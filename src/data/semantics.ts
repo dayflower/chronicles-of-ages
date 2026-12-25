@@ -85,6 +85,13 @@ export const MEDIA: Medium[] = [
     spans: ["氷橋", "索道"],
     beasts: ["白狼", "氷喰い"],
     terrain: "shard",
+    look: {
+      form: "land",
+      hue: 205,
+      light: 0.7,
+      ground: { hue: 200, sat: 0.3 },
+      gap: { hue: 214, sat: 0.24 },
+    },
   },
   {
     id: "sea",
@@ -96,6 +103,13 @@ export const MEDIA: Medium[] = [
     spans: ["浮橋", "渡し場"],
     beasts: ["大鰻", "潮喰い"],
     terrain: "wave",
+    look: {
+      form: "isle",
+      hue: 195,
+      light: 0.35,
+      ground: { hue: 75, sat: 0.28 },
+      gap: { hue: 190, sat: 0.42 },
+    },
   },
   {
     id: "sky",
@@ -107,6 +121,13 @@ export const MEDIA: Medium[] = [
     spans: ["吊り橋", "係留索"],
     beasts: ["翼蛇", "風喰い"],
     terrain: "cloud",
+    look: {
+      form: "isle",
+      hue: 210,
+      light: 0.5,
+      ground: { hue: 110, sat: 0.25 },
+      gap: { hue: 208, sat: 0.42 },
+    },
   },
   {
     id: "desert",
@@ -118,6 +139,13 @@ export const MEDIA: Medium[] = [
     spans: ["石橋", "砂除け道"],
     beasts: ["砂蟲", "塩蠍"],
     terrain: "dune",
+    look: {
+      form: "land",
+      hue: 34,
+      light: 0.45,
+      ground: { hue: 42, sat: 0.42 },
+      gap: { hue: 18, sat: 0.36 },
+    },
   },
   {
     id: "forest",
@@ -129,6 +157,13 @@ export const MEDIA: Medium[] = [
     spans: ["蔓橋", "枝渡し"],
     beasts: ["角獣", "蔦蜘蛛"],
     terrain: "leaf",
+    look: {
+      form: "land",
+      hue: 135,
+      light: 0.15,
+      ground: { hue: 125, sat: 0.32 },
+      gap: { hue: 150, sat: 0.3 },
+    },
   },
   {
     id: "cavern",
@@ -140,6 +175,13 @@ export const MEDIA: Medium[] = [
     spans: ["桟道", "昇降路"],
     beasts: ["盲いた蜥蜴", "石喰い"],
     terrain: "rock",
+    look: {
+      form: "hollow",
+      hue: 28,
+      light: 0.05,
+      ground: { hue: 32, sat: 0.28 },
+      gap: { hue: 22, sat: 0.2 },
+    },
   },
   {
     id: "void",
@@ -151,6 +193,13 @@ export const MEDIA: Medium[] = [
     spans: ["連絡橋", "接舷路"],
     beasts: ["虚空鯨", "船喰い"],
     terrain: "star",
+    look: {
+      form: "isle",
+      hue: 245,
+      light: 0.05,
+      ground: { hue: 265, sat: 0.16 },
+      gap: { hue: 232, sat: 0.4 },
+    },
   },
   {
     id: "marsh",
@@ -162,6 +211,13 @@ export const MEDIA: Medium[] = [
     spans: ["板橋", "杭の道"],
     beasts: ["泥蛙", "霧鷺"],
     terrain: "reed",
+    look: {
+      form: "land",
+      hue: 85,
+      light: 0.25,
+      ground: { hue: 70, sat: 0.28 },
+      gap: { hue: 130, sat: 0.14 },
+    },
   },
   {
     id: "archive",
@@ -173,6 +229,13 @@ export const MEDIA: Medium[] = [
     spans: ["渡り廊下", "跳ね梯子"],
     beasts: ["紙魚の王", "墨犬"],
     terrain: "grid",
+    look: {
+      form: "block",
+      hue: 38,
+      light: 0.4,
+      ground: { hue: 42, sat: 0.34 },
+      gap: { hue: 26, sat: 0.32 },
+    },
   },
   {
     id: "beast",
@@ -184,6 +247,13 @@ export const MEDIA: Medium[] = [
     spans: ["腱の橋", "骨組みの道"],
     beasts: ["大蚤", "寄生蔓"],
     terrain: "scale",
+    look: {
+      form: "land",
+      hue: 8,
+      light: 0.25,
+      ground: { hue: 16, sat: 0.34 },
+      gap: { hue: 355, sat: 0.34 },
+    },
   },
   {
     id: "ruin",
@@ -195,6 +265,13 @@ export const MEDIA: Medium[] = [
     spans: ["高架橋", "鉄橋"],
     beasts: ["錆犬", "番人像"],
     terrain: "grid",
+    look: {
+      form: "block",
+      hue: 210,
+      light: 0.25,
+      ground: { hue: 22, sat: 0.2 },
+      gap: { hue: 212, sat: 0.14 },
+    },
   },
   {
     id: "dream",
@@ -206,6 +283,13 @@ export const MEDIA: Medium[] = [
     spans: ["虹の橋", "鏡の回廊"],
     beasts: ["夢喰い", "影猫"],
     terrain: "cloud",
+    look: {
+      form: "haze",
+      hue: 290,
+      light: 0.4,
+      ground: { hue: 275, sat: 0.32 },
+      gap: { hue: 325, sat: 0.3 },
+    },
   },
 ];
 // How machinery and craft work in a world. need: tags of substance it can consume.

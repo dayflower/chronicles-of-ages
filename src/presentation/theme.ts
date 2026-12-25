@@ -28,20 +28,31 @@ export function readable(color: Hsl, against: Hsl, ratio: number): Hsl {
     l = Math.min(0.98, Math.max(0.04, l + (up ? 0.015 : -0.015)));
   return [hue, s, l];
 }
-const css = ([hue, s, l]: Hsl) =>
-  `hsl(${hue.toFixed(0)} ${(s * 100).toFixed(1)}% ${(l * 100).toFixed(1)}%)`;
-export function palette(v: Pick<Visual, "hue" | "accent" | "light" | "glow">) {
+export const css = ([hue, s, l]: Hsl, alpha = 1) =>
+  `hsl(${hue.toFixed(0)} ${(s * 100).toFixed(1)}% ${(l * 100).toFixed(1)}% / ${alpha})`;
+export function palette(
+  v: Pick<Visual, "hue" | "accent" | "light" | "glow" | "ground" | "gap">,
+) {
   const s = 0.14 + v.glow * 0.2,
     light = v.light;
   const bg: Hsl = [v.hue, s, light ? 0.9 : 0.1],
     panel: Hsl = [v.hue, s * 0.9, light ? 0.95 : 0.145],
     raise: Hsl = [v.hue, s * 0.8, light ? 0.985 : 0.2];
-  const worst = light ? bg : raise;
+  const ground: Hsl = [v.ground.hue, v.ground.sat, light ? 0.9 : 0.23],
+    gap: Hsl = [v.gap.hue, v.gap.sat, light ? 0.79 : 0.13],
+    edge: Hsl = [v.ground.hue, v.ground.sat, light ? 0.55 : 0.42];
+  // Text and lines sit on any of these, so correct against the one closest to them.
+  const worst = [bg, panel, raise, ground, gap].reduce((a, b) =>
+    lum(hslToRgb(...a)) < lum(hslToRgb(...b)) === light ? a : b,
+  );
   const accent = readable([v.accent, 0.62, light ? 0.36 : 0.66], worst, 4.8);
   return {
     bg,
     panel,
     raise,
+    ground,
+    gap,
+    edge,
     line: [v.hue, s * 0.7, light ? 0.62 : 0.38] as Hsl,
     ink: readable([v.hue, 0.12, light ? 0.13 : 0.93], worst, 10),
     dim: readable([v.hue, 0.1, light ? 0.36 : 0.7], worst, 5),

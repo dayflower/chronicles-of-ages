@@ -211,6 +211,7 @@ progress {
 }
 .stage {
   position: relative;
+  background: var(--gap, var(--bg));
   overflow: hidden;
 }
 .stage canvas,

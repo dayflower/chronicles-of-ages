@@ -12,7 +12,7 @@ import type {
   MapModel,
 } from "../simulation/project.ts";
 import type { Failure, MeansType, Offer } from "../types.ts";
-import { figure, icon } from "./art.ts";
+import { figure, icon, routeBend } from "./art.ts";
 import { type Attrs, type Children, h } from "./dom.ts";
 
 export type TabName = "goal" | "deck" | "items" | "people" | "log";
@@ -362,9 +362,7 @@ function mapSvg(
   for (const r of vm.map.routes) {
     const a = at[r.a],
       b = at[r.b],
-      bend = ((r.id.charCodeAt(r.id.length - 1) % 5) - 2) * 9,
-      mx = (a.x + b.x) / 2 + bend,
-      my = (a.y + b.y) / 2 - bend;
+      { x: mx, y: my } = routeBend(r.id, a, b);
     const d = `M${a.x} ${a.y}Q${mx} ${my} ${b.x} ${b.y}`,
       cx = (a.x + 2 * mx + b.x) / 4,
       cy = (a.y + 2 * my + b.y) / 4;
