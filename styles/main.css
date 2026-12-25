@@ -906,6 +906,11 @@ button.card:disabled {
 }
 
 /* More specific rules and interaction states, kept after the component rules */
+.option > button + button {
+  flex: none;
+  width: auto;
+  align-content: center;
+}
 .option > button:first-child {
   flex: 1;
 }
