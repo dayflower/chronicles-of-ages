@@ -139,6 +139,9 @@ ul {
   display: grid;
   gap: 22px;
 }
+.row.ends {
+  justify-content: space-between;
+}
 .title h1 {
   font-size: clamp(2.6rem, 11vw, 4rem);
   letter-spacing: 0.08em;

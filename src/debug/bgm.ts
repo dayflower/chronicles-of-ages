@@ -2,6 +2,7 @@
 import { parseSeed } from "../core/rng.ts";
 import { GENERATOR_VERSION } from "../core/version.ts";
 import { MEDIA } from "../data/semantics.ts";
+import { AmbiencePlayer } from "../presentation/ambience.ts";
 import { type CueName, cue, setVoice, unlock } from "../presentation/audio.ts";
 import { Bgm } from "../presentation/bgm.ts";
 import { h } from "../presentation/dom.ts";
@@ -16,7 +17,9 @@ import { applyTheme } from "../presentation/theme.ts";
 import type { Definition } from "../types.ts";
 import { requestWorld } from "../worker/client.ts";
 
-const SCENE_NAMES: Record<Scene, string> = {
+type Track = Scene | "title";
+const SCENE_NAMES: Record<Track, string> = {
+  title: "タイトル",
   explore: "探索",
   battle: "戦闘",
   ending: "エンディング",
@@ -50,14 +53,14 @@ const levels: Record<Part, number> = {
 let seed = parseSeed(new URLSearchParams(location.hash.slice(1)).get("w")) ?? 1,
   def: Definition | null = null,
   medium = "", // stands in for the medium of the world when set
-  scene: Scene = "explore",
+  scene: Track = "explore",
   volume = 0.375, // as in the game with untouched settings
   status = "",
   playing = false,
   request: ReturnType<typeof requestWorld> | null = null,
   ctx: AudioContext | null = null,
   master: GainNode | null = null,
-  bgm: Bgm | null = null;
+  bgm: Bgm | AmbiencePlayer | null = null;
 
 // The loaded world, with another medium when one was chosen for comparison.
 const heard = (d: Definition) =>
@@ -73,6 +76,10 @@ function begin() {
   bgm?.end();
   bgm = null;
   if (!playing || !def) return;
+  if (scene === "title") {
+    bgm = new AmbiencePlayer(ctx, master, seed);
+    return;
+  }
   bgm = new Bgm(ctx, master, heard(def), scene);
   for (const part of PARTS) bgm.setLevel(part, levels[part]);
 }
@@ -121,6 +128,7 @@ const REEDS: Partial<Record<OscillatorType, string>> = {
   sawtooth: "鋭い矩形波",
 };
 function facts(d: Definition) {
+  if (scene === "title") return "シードを星空の番号として使う";
   const song = compose(heard(d))[scene],
     names = NUMERALS[song.minor ? "minor" : "major"];
   return [
@@ -239,14 +247,15 @@ function render() {
             },
             playing ? "■ 停止" : "▶ 再生",
           ),
-          SCENES.map((s) =>
+          (["title", ...SCENES] as const).map((s) =>
             h(
               "button",
               {
                 "aria-pressed": String(s === scene),
                 onclick: () => {
                   scene = s;
-                  bgm?.setScene(s);
+                  if (s !== "title" && bgm instanceof Bgm) bgm.setScene(s);
+                  else begin();
                   render();
                 },
               },
@@ -266,7 +275,7 @@ function render() {
         PARTS.map((part) =>
           level(PART_NAMES[part], levels[part], (v) => {
             levels[part] = v;
-            bgm?.setLevel(part, v);
+            if (bgm instanceof Bgm) bgm.setLevel(part, v);
           }),
         ),
       ),

@@ -8,7 +8,7 @@ interface Channel {
   muted: boolean;
 }
 const CHANNELS = ["master", "music", "cues"] as const;
-type ChannelName = (typeof CHANNELS)[number];
+export type ChannelName = (typeof CHANNELS)[number];
 export type SoundSettings = Record<ChannelName, Channel>;
 const LABEL: Record<ChannelName, string> = {
   master: "全体",
@@ -85,7 +85,7 @@ const icon = (off: boolean) =>
 export const soundButton = (onclick: () => void) =>
   h(
     "button",
-    { class: "speaker", "aria-label": "音量", title: "音量", onclick },
+    { class: "speaker opener", "aria-label": "音量", title: "音量", onclick },
     icon(
       silent(settings.master) ||
         (silent(settings.music) && silent(settings.cues)),
@@ -93,8 +93,11 @@ export const soundButton = (onclick: () => void) =>
   );
 
 // `changed` is called after each change. The controls update in place, so that a slider keeps hold of the finger.
-export const soundPanel = (changed: () => void) =>
-  CHANNELS.map((name) => {
+export const soundPanel = (
+  changed: () => void,
+  names: readonly ChannelName[] = CHANNELS,
+) =>
+  names.map((name) => {
     const c = settings[name];
     const slider = h("input", {
       type: "range",

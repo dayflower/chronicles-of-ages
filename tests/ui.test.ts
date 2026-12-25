@@ -119,6 +119,7 @@ Object.assign(globalThis, {
   },
   addEventListener() {},
   innerWidth: 1280,
+  innerHeight: 800,
 });
 const settle = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const buttons = () =>

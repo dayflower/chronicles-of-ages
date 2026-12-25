@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MEDIA } from "../src/data/semantics.ts";
+import { writeAmbience } from "../src/presentation/ambience.ts";
 import { MOODS } from "../src/presentation/moods.ts";
 import { sceneOf } from "../src/presentation/music.ts";
 import { compose, SCENES, type Song } from "../src/presentation/score.ts";
@@ -144,4 +145,16 @@ test("sound settings survive a round trip, and damage falls back", () => {
   });
   for (const text of ["", "null", "{", '{"music":{"level":9}}'])
     assert.deepEqual(parseSound(text), plain, text);
+});
+test("the title music is steady, bright and in one register", () => {
+  for (let sky = 0; sky < 200; sky++) {
+    const { beats, tones } = writeAmbience(sky);
+    assert.deepEqual(writeAmbience(sky).tones, tones);
+    assert.equal(tones[0].beat, 0);
+    tones.forEach((t, i) => {
+      assert.ok(t.beat < beats && (!i || t.beat >= tones[i - 1].beat));
+      const [low, high] = t.kind === "pad" ? [70, 900] : [390, 2000];
+      assert.ok(t.hz > low && t.hz < high, `${sky} ${t.kind} ${t.hz}`);
+    });
+  }
 });

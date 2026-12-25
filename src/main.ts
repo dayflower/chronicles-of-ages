@@ -408,11 +408,17 @@ function showRelations() {
   render();
 }
 function showSound() {
-  const button = () => app.querySelector(".bar .speaker, .ending-end .speaker");
+  const button = () => app.querySelector(".opener");
   // Only the icon behind the panel changes; drawing everything again would interrupt the slider.
   const changed = () => button()?.replaceWith(soundButton(on.sound));
   overlay = () =>
-    view.dropdown("音量", soundPanel(changed), button(), closeOverlay);
+    view.dropdown(
+      "音量",
+      // Before a world is chosen there is nothing to balance.
+      soundPanel(changed, screen === "title" ? ["master"] : undefined),
+      button(),
+      closeOverlay,
+    );
   render();
 }
 function showMenu() {
@@ -687,7 +693,15 @@ function showMap(canvas: HTMLCanvasElement, map: MapModel) {
 }
 function render() {
   if (screen === "game") playMusic(def, sceneOf(ses));
-  else playMusic(null, null);
+  else playMusic(screen === "lab" ? null : sky);
+  if (screen === "title")
+    // Drawing the form again must not lose what was typed.
+    for (const name of ["w", "p"] as const) {
+      const field = app.querySelector<HTMLInputElement>(
+        `.fields input[name="${name}"]`,
+      );
+      if (field) titleModel[name] = field.value;
+    }
   if (closing) {
     // Putting the same element back would restart its fades.
     if (app.childNodes[0] !== closing) app.replaceChildren(closing);
@@ -758,7 +772,8 @@ let lastWidth = globalThis.innerWidth; // a phone keyboard changes only the heig
 addEventListener("resize", () => {
   if (innerWidth === lastWidth) return;
   lastWidth = innerWidth;
-  if (screen === "game") render();
+  // An open panel hangs from a button that has just moved.
+  if (screen === "game" || (screen === "title" && overlay)) render();
 });
 addEventListener("pointerdown", unlock, { passive: true });
 addEventListener("keydown", (e) => {

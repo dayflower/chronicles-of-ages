@@ -232,8 +232,9 @@ export function titleView(m: TitleModel, on: Handlers) {
       ),
       h(
         "div",
-        { class: "row" },
+        { class: "row ends" },
         h("button", { class: "plain", onclick: on.saves }, "保存と読込"),
+        soundButton(on.sound),
       ),
     ),
   );
@@ -1440,7 +1441,7 @@ export function epilogueView(vm: EpilogueModel, on: Handlers) {
       : h("button", { onclick: on.disclose }, "世界のすべてを明かす"),
     h(
       "div",
-      { class: "row ending-end" },
+      { class: "row" },
       h("button", { class: "primary", onclick: on.title }, "タイトルへ"),
       h("button", { onclick: on.replay }, "結末をもう一度見る"),
       h("button", { onclick: on.menu }, "シードと保存"),
