@@ -5,11 +5,11 @@ import { type Children, h } from "./dom.ts";
 import { figure } from "./figure.ts";
 
 const FADE = 500, // matches the transition of .reel-page
+  HOLD = { ending: 1200, person: 1200, places: 4000 }, // how long a page stays once it has faded in
   PLACES = 5; // the most places on one page, so that it fits a phone
 
 interface Page {
   kind: "ending" | "person" | "places";
-  length: number; // characters to read
   body: Children[];
 }
 export function reelPages(vm: EpilogueModel): Page[] {
@@ -19,7 +19,6 @@ export function reelPages(vm: EpilogueModel): Page[] {
   return [
     {
       kind: "ending",
-      length: e.title.length,
       body: [h("h1", {}, e.title)],
     },
     // Those closest to the hero come last.
@@ -28,7 +27,6 @@ export function reelPages(vm: EpilogueModel): Page[] {
       .map(
         (p): Page => ({
           kind: "person",
-          length: p.text.length,
           body: [
             h(
               "div",
@@ -43,7 +41,6 @@ export function reelPages(vm: EpilogueModel): Page[] {
       const group = places.slice(i * size, (i + 1) * size);
       return {
         kind: "places",
-        length: group.reduce((n, p) => n + p.name.length + p.text.length, 0),
         body: [
           h("h2", {}, "その後の世界"),
           group.map((p) =>
@@ -81,7 +78,7 @@ export function reel(vm: EpilogueModel, done: () => void) {
     stage.replaceChildren(node);
     node.getBoundingClientRect(); // settles the hidden state, so that the page fades in
     node.classList.add("on");
-    if (!still) timer = setTimeout(rest, FADE + 600 + page.length * 75);
+    if (!still) timer = setTimeout(rest, FADE + HOLD[page.kind]);
   };
   const rest = () => {
     // Nobody is watching a hidden tab, so the page waits there.
