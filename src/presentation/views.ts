@@ -38,6 +38,7 @@ export interface MapHandlers {
 }
 export interface Handlers extends MapHandlers {
   begin(w: string, p: string): void;
+  roll(): number;
   load(slot: SlotName): void;
   saves(): void;
   cancel(): void;
@@ -116,6 +117,56 @@ export function card(c: CardModel, attrs: Attrs = {}, extra: Children[] = []) {
 const terms = (c: CardModel) =>
   c.terms.map((t) => h("p", { class: "small dim" }, `「${t.name}」${t.text}`));
 
+const dice = () =>
+  h(
+    "svg",
+    { viewBox: "0 0 24 24", "aria-hidden": "true" },
+    h("rect", { x: 3, y: 3, width: 18, height: 18, rx: 4 }),
+    [
+      [8, 8],
+      [16, 8],
+      [12, 12],
+      [8, 16],
+      [16, 16],
+    ].map(([cx, cy]) => h("circle", { cx, cy, r: 1.6 })),
+  );
+function seedField(
+  name: "w" | "p",
+  label: string,
+  placeholder: string,
+  value: string | undefined,
+  on: Handlers,
+) {
+  const id = `seed-${name}`,
+    input = h("input", {
+      id,
+      type: "text",
+      name,
+      inputmode: "numeric",
+      autocomplete: "off",
+      placeholder,
+      value: value ?? "",
+    });
+  return h(
+    "div",
+    { class: "seed" },
+    h("label", { for: id }, label),
+    input,
+    h(
+      "button",
+      {
+        type: "button",
+        class: "dice",
+        "aria-label": `${label}をランダムに決める`,
+        title: "ランダムに決める",
+        onclick: () => {
+          input.value = String(on.roll());
+        },
+      },
+      dice(),
+    ),
+  );
+}
 export function titleView(m: TitleModel, on: Handlers) {
   return h(
     "main",
@@ -149,32 +200,8 @@ export function titleView(m: TitleModel, on: Handlers) {
             on.begin(e.target.w.value, e.target.p.value);
           },
         },
-        h(
-          "label",
-          {},
-          "世界シード",
-          h("input", {
-            type: "text",
-            name: "w",
-            inputmode: "numeric",
-            autocomplete: "off",
-            placeholder: "空欄なら自動で決まる",
-            value: m.w ?? "",
-          }),
-        ),
-        h(
-          "label",
-          {},
-          "プレイシード",
-          h("input", {
-            type: "text",
-            name: "p",
-            inputmode: "numeric",
-            autocomplete: "off",
-            placeholder: "空欄なら世界シードから決まる",
-            value: m.p ?? "",
-          }),
-        ),
+        seedField("w", "世界シード", "空欄なら自動で決まる", m.w, on),
+        seedField("p", "プレイシード", "空欄なら世界シードから決まる", m.p, on),
         m.error && h("p", { class: "bad", role: "alert" }, m.error),
         h("button", { class: m.canResume ? "" : "primary" }, "新しい世界へ"),
       ),

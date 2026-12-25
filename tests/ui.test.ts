@@ -118,6 +118,16 @@ test("the whole interface can be driven from the title into play, menus and comb
   await import("../src/main.ts");
   await settle(5);
   assert.match(app.textContent, /星霜異聞録/);
+  const rolls = app.querySelectorAll(".dice");
+  assert.equal(rolls.length, 2);
+  for (const [i, name] of ["w", "p"].entries()) {
+    press(rolls[i]);
+    const input = app
+      .querySelectorAll("input")
+      .find((e) => e.attrs.name === name) as unknown as { value: string };
+    assert.match(input.value, /^\d+$/);
+    assert.ok(Number(input.value) <= 0xffffffff);
+  }
   const submit = (e: object) => {
     const form = app.querySelector("form");
     assert.ok(form);

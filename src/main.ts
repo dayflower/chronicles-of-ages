@@ -231,6 +231,7 @@ function send(cmd: Command) {
 }
 const on: view.Handlers = {
   begin,
+  roll: newSeed,
   load: async (slot) => {
     try {
       const s = await readSlot(slot);
