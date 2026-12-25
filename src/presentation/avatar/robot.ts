@@ -1,35 +1,41 @@
-import {sampleGroups,clamp} from './common/random.js'
-import {path} from './common/geometry.js'
-import {validate} from './common/check.js'
+import type {Correction,Landmarks,Path,Point,Recipe,TraitsOf,Vertex} from './common/types.ts'
+import {sampleGroups,clamp} from './common/random.ts'
+import {path} from './common/geometry.ts'
+import {validate} from './common/check.ts'
 
 export const robotGroups={
   head:'width height slope rounding jaw',
   visor:'reach thickness tilt',
   sensors:'antenna angle spacing pack',
   armor:'neck shoulders plating'
-}
-const workerGroups={...robotGroups,armor:robotGroups.armor+' neckLength'}
-const scoutGroups={...robotGroups,head:robotGroups.head+' pitch',armor:robotGroups.armor+' bend hingeHeight joint'}
-export const groupsForRobot=type=>type==='worker'?workerGroups:type==='scout'?scoutGroups:robotGroups
+} as const
+const workerGroups={...robotGroups,armor:`${robotGroups.armor} neckLength`} as const
+const scoutGroups={...robotGroups,head:`${robotGroups.head} pitch`,armor:`${robotGroups.armor} bend hingeHeight joint`} as const
+type WorkerTraits=TraitsOf<typeof workerGroups>
+type CombatTraits=TraitsOf<typeof robotGroups>
+type ScoutTraits=TraitsOf<typeof scoutGroups>
+type Traits=WorkerTraits&ScoutTraits
+type RobotType='worker'|'combat'|'scout'
+export const groupsForRobot=(type:RobotType)=>type==='worker'?workerGroups:type==='scout'?scoutGroups:robotGroups
 
-const profiles={
+const profiles:Record<RobotType,Partial<Traits>>={
   worker:{width:.55,slope:-.7,antenna:.15,jaw:.7,thickness:.6,neck:.65,pack:.55},
   combat:{slope:.72,rounding:-.48,tilt:.7,plating:.8,shoulders:.68,neck:.52},
   scout:{reach:.25,neck:-.35,antenna:.25,shoulders:-.25}
 }
-export const robotTypes=Object.keys(profiles)
+export const robotTypes=Object.keys(profiles) as RobotType[]
 
 // Trim both incident edges by at most 45% to keep adjacent corners ordered.
-function panel(name,points,radius=0){
-  const corners=points.map((point,i)=>{
-    const toward=([x,y])=>{
+function panel(name:string,points:readonly Vertex[],radius=0){
+  const corners=points.map((point,i):[Point,Point,Point]=>{
+    const toward=([x,y]:Vertex):Point=>{
       const dx=x-point[0],dy=y-point[1]
       const t=Math.min(.45,radius/Math.hypot(dx,dy))
       return [point[0]+dx*t,point[1]+dy*t]
     }
-    return [toward(points.at(i-1)),point,toward(points[(i+1)%points.length])]
+    return [toward(points.at(i-1)!),point as Point,toward(points[(i+1)%points.length])]
   })
-  const a=path(name,corners.at(-1)[2])
+  const a=path(name,corners.at(-1)![2])
   for(const [start,corner,end] of corners){
     a.line(start)
     if(radius)a.c(corner,corner,end)
@@ -37,7 +43,7 @@ function panel(name,points,radius=0){
   return a
 }
 
-function disc(name,x,y,r){
+function disc(name:string,x:number,y:number,r:number){
   const k=.552285*r,a=path(name,[x+r,y])
   a.c([x+r,y-k],[x+k,y-r],[x,y-r])
   a.c([x-k,y-r],[x-r,y-k],[x-r,y])
@@ -46,7 +52,7 @@ function disc(name,x,y,r){
   return a
 }
 
-function worker(p){
+function worker(p:WorkerTraits){
   // Blend a short corner radius into a full quarter ellipse on each side.
   const u=(p.rounding+1)/2,k=.552285
   const f=52-9*p.width,b=191+10*p.width,t=58-9*p.height-24*u
@@ -57,14 +63,14 @@ function worker(p){
   const left=front+6+u*(cx-front-6),right=b-6-u*(b-cx-6)
   // Move the shoulder deck and its plates together, keeping the head fixed.
   const deck=180+16*p.neckLength
-  const L={crown:[cx,t],chin:[neck,164],throat:[neck,deck],shoulder:[128+w,244],nape:[rear,deck]}
+  const L:Landmarks={crown:[cx,t],chin:[neck,164],throat:[neck,deck],shoulder:[128+w,244],nape:[rear,deck]}
   const body=path('body',L.crown)
   body.line([left,t])
   body.c([left-k*(left-front),t],[front,t+(1-k)*radius],[front,t+radius])
   body.c([front,cy],[j,cy],[j,164-radius])
   body.c([j,164-(1-k)*radius],[j+(1-k)*(neck-j)*u,164],L.chin)
   if(deck>164)body.line(L.throat)
-  for(const pt of [[128-w,deck],[128-w,244],L.shoulder,[128+w,deck],L.nape])body.line(pt)
+  for(const pt of [[128-w,deck],[128-w,244],L.shoulder,[128+w,deck],L.nape] as Point[])body.line(pt)
   if(deck>164)body.line([rear,164])
   body.c([b-(1-k)*(b-rear)*u,164],[b,164-(1-k)*radius],[b,164-radius])
   body.line([b,t+radius])
@@ -90,11 +96,11 @@ function worker(p){
   return {body,L,parts}
 }
 
-function combat(p){
+function combat(p:CombatTraits){
   const f=44-8*p.width,t=55-9*p.height,b=174+11*p.width
   const j=f+7-11*p.jaw,neck=95-12*p.neck,rear=175+11*p.neck
   const w=97+12*p.shoulders,r=3+3*p.rounding
-  const L={crown:[102+14*p.slope,t],chin:[j,175],throat:[neck,191],
+  const L:Landmarks={crown:[102+14*p.slope,t],chin:[j,175],throat:[neck,191],
     nape:[rear,153],shoulder:[128+w,244]}
   const body=panel('body',[L.crown,[f,99],[f+12,125],L.chin,[neck,154],L.throat,
     [128-w,218],[128-w,244],L.shoulder,[128+w,208],L.nape,
@@ -114,11 +120,11 @@ function combat(p){
   return {body,L,parts}
 }
 
-function scout(p){
+function scout(p:ScoutTraits){
   // Rotate the camera, lens and rear housing together around the optical axis origin.
   const pitch=p.pitch*.38,c=Math.cos(pitch),s=Math.sin(pitch)
-  const point=(x,y)=>[128+c*(x-128)-s*(y-90),90+s*(x-128)+c*(y-90)]
-  const housing=(name,points,r)=>panel(name,points.map(([x,y])=>point(x,y)),r)
+  const point=(x:number,y:number):Point=>[128+c*(x-128)-s*(y-90),90+s*(x-128)+c*(y-90)]
+  const housing=(name:string,points:Vertex[],r:number)=>panel(name,points.map(([x,y])=>point(x,y)),r)
   const f=87-12*p.width,b=174+16*p.width,t=56-15*p.height
   const bottom=125+10*p.jaw,shaft=10+5*p.neck,w=54+22*p.shoulders
   const r=13+12*p.rounding
@@ -126,7 +132,7 @@ function scout(p){
   const hx=169+37*p.bend
   // Keep the joint below the tilted underside even at the longest extension.
   const hy=Math.max(165-15*p.hingeHeight,socket[1]+17+(hx-socket[0])*s/c)
-  const L={crown:point(f+16+12*p.slope,t),chin:point(f+10,bottom),socket,
+  const L:Landmarks={crown:point(f+16+12*p.slope,t),chin:point(f+10,bottom),socket,
     hinge:[hx,hy],throat:[126-shaft,211],shoulder:[138+w,244]}
   const body=panel('body',[L.crown,point(f,t+14),point(f,bottom-13),L.chin,
     point(128-shaft,bottom),[hx-shaft,hy],L.throat,[138-w,223],[138-w,244],
@@ -153,24 +159,24 @@ function scout(p){
   return {body,L,parts}
 }
 
-const builders={worker,combat,scout}
+const builders:Record<RobotType,(p:Traits)=>{body:Path,L:Landmarks,parts:Path[]}>={worker,combat,scout}
 
 // Preserve the seed and edits of recipes from the retired humanoid preset.
-export const robotType=type=>type===undefined||type==='humanoid'?'worker':type
+export const robotType=(type?:string)=>type===undefined||type==='humanoid'?'worker':type
 
-export function generateRobot({seed='npc-482',type,revisions={},overrides={}}){
-  type=robotType(type)
-  if(!robotTypes.includes(type))throw Error('Invalid robot type')
+export function generateRobot({seed='npc-482',type:requested,revisions={},overrides={}}:Recipe){
+  const type=robotTypes.find(known=>known===robotType(requested))
+  if(!type)throw Error('Invalid robot type')
   const base=sampleGroups(groupsForRobot(type),seed,revisions)
-  const p={},corrections=[]
+  const p:Record<string,number>={},corrections:Correction[]=[]
   for(const [key,value] of Object.entries(base)){
     const scale=type==='scout'?1.65:key==='neckLength'?1.65:type==='worker' && key==='rounding'?2:1.25
-    const target=overrides[key]??(value*scale+(profiles[type][key]??0))
-    if(!Number.isFinite(target))throw Error('Invalid robot parameter')
+    const target=overrides[key]??(value*scale+(profiles[type][key as keyof Traits]??0))
+    if(typeof target!=='number'||!Number.isFinite(target))throw Error('Invalid robot parameter')
     p[key]=clamp(target)
     if(p[key]!==target)corrections.push([key,target,p[key]])
   }
-  const {body,L,parts}=builders[type](p)
+  const {body,L,parts}=builders[type](p as Traits)
   const paths=validate(body,parts,corrections)
   return {kind:'robot',seed,type,base,p,corrections,body,L,paths}
 }

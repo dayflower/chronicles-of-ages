@@ -1,15 +1,18 @@
-import {path} from './common/geometry.js'
-import {clamp,stream} from './common/random.js'
-const unit=x=>(x+1)/2
-const plus=([x,y],dx,dy)=>[x+dx,y+dy]
+import type {Landmarks,Path,Point,Random,Skull} from './common/types.ts'
+import {path} from './common/geometry.ts'
+import type {HumanTraits} from './model.ts'
+import {clamp,stream} from './common/random.ts'
+interface Shape{skull:Skull,L:Landmarks}
+const unit=(x:number)=>(x+1)/2
+const plus=([x,y]:Point,dx:number,dy:number):Point=>[x+dx,y+dy]
 
 // A tapered ribbon follows a sinusoidal centerline under gravity.
-function lock(name,root,w,h,drift,wave,bend,cut){
+function lock(name:string,root:Point,w:number,h:number,drift:number,wave:number,bend:number,cut:number){
   const [x,y]=root, a=path(name,root)
-  const center=t=>x+drift*t+wave*Math.sin(t*bend)
-  const slope=t=>drift+wave*bend*Math.cos(t*bend)
+  const center=(t:number)=>x+drift*t+wave*Math.sin(t*bend)
+  const slope=(t:number)=>drift+wave*bend*Math.cos(t*bend)
   const steps=Math.ceil(bend/2)
-  const side=(t,s)=>[center(t)+s*w*(1-t*cut),y+t*h]
+  const side=(t:number,s:number):Point=>[center(t)+s*w*(1-t*cut),y+t*h]
   for(const s of [1,-1]){
     if(s>0) a.line(side(0,s))
     else {
@@ -25,13 +28,13 @@ function lock(name,root,w,h,drift,wave,bend,cut){
   }
   return a
 }
-export function canTie(p){
+export function canTie(p:HumanTraits){
   return unit(p.hairLength)**1.55>.37 && unit(p.volume)**.65>=.09
 }
 
 // Follow gravity from the widest point of the skull. Both edges share
 // a centerline so even a strong wave preserves the width of the hair.
-function looseHair({cx,cy,rx},L,p,outer,mass,loose,texture,even,r){
+function looseHair({cx,cy,rx}:Omit<Skull,'ry'>,L:Landmarks,p:HumanTraits,outer:number,mass:number,loose:number,texture:number,even:number,r:Random){
   const level=unit(p.hairLength)
   const chin=L.under[1]
   const target=level<.5
@@ -52,12 +55,12 @@ function looseHair({cx,cy,rx},L,p,outer,mass,loose,texture,even,r){
   const shoulder=Math.max(0,bottom-188)
   const taper=Math.min(span*.4,18)*Math.max(0,1-height/88)*(1-even)
   const drift=Math.min(248-edge-amplitude,span*.13*p.flow+shoulder*(.24+.12*mass)-taper)
-  const shift=t=>drift*t*t+amplitude*t*Math.sin(bend*t)
-  const slope=t=>2*drift*t+amplitude*(Math.sin(bend*t)+bend*t*Math.cos(bend*t))
+  const shift=(t:number)=>drift*t*t+amplitude*t*Math.sin(bend*t)
+  const slope=(t:number)=>2*drift*t+amplitude*(Math.sin(bend*t)+bend*t*Math.cos(bend*t))
   const a=path('hair',[inner,cy])
   a.line([edge,cy])
   const steps=Math.ceil(bend/1.6)
-  function side(x,dir){
+  function side(x:number,dir:number){
     const dt=dir/steps
     for(let i=0;i<steps;i++){
       const t=dir===1?i/steps:1-i/steps, u=t+dt
@@ -82,8 +85,8 @@ function looseHair({cx,cy,rx},L,p,outer,mass,loose,texture,even,r){
   return a
 }
 
-export function hair({skull:{cx,cy,rx,ry},L},p,seed,rev){
-  const r=stream(seed,'locks',rev), parts=[], guide=[]
+export function hair({skull:{cx,cy,rx,ry},L}:Shape,p:HumanTraits,seed:string|number,rev?:number){
+  const r=stream(seed,'locks',rev), parts:Path[]=[], guide:Point[]=[]
   const mass=unit(p.volume)**.65, len=unit(p.hairLength)**1.55
   const tied=canTie(p) && p.tie
   const gathered=tied ? .2+.8*unit(p.gather) : 0
@@ -98,8 +101,8 @@ export function hair({skull:{cx,cy,rx,ry},L},p,seed,rev){
   const end=2.28+.15*p.nape
   const n=Math.round(17+7*p.count-5*p.width-5*curl)
   const cap=path('hair',[cx,cy])
-  const polar=(t,h)=>[cx+(rx+h)*Math.sin(t),cy-(ry+h)*Math.cos(t)]
-  const surface=t=>{
+  const polar=(t:number,h:number):Point=>[cx+(rx+h)*Math.sin(t),cy-(ry+h)*Math.cos(t)]
+  const surface=(t:number)=>{
     const height=amount*(11+6*p.lift+4*Math.cos(4*t+4*wave)*wave+(1-Math.cos(Math.min(t,Math.PI/2)))*(6+5*p.fullness))*(1-gathered*(.2+.55*tight))
     const fade=clamp((end-t)/.38,0,1)
     return polar(t,Math.max(1,height)*fade)
@@ -111,8 +114,8 @@ export function hair({skull:{cx,cy,rx,ry},L},p,seed,rev){
     const loft=amount*(1-neat*.75)*(3+13*curl+9*r()*unit(p.scatter))*texture*clamp((end-t)/.38,0,1)
     const drift=step*(.23+.22*p.flow)
     const base=surface(t), next=surface(t+step)
-    const out=(q,h)=>plus(surface(q),h*Math.sin(q),-h*Math.cos(q))
-    const handle=(q,dir)=>{
+    const out=(q:number,h:number)=>plus(surface(q),h*Math.sin(q),-h*Math.cos(q))
+    const handle=(q:number,dir:number)=>{
       const a=surface(q-.001), b=surface(q+.001)
       return plus(out(q,loft),dir*step*(b[0]-a[0])/.006,dir*step*(b[1]-a[1])/.006)
     }
@@ -145,7 +148,7 @@ export function hair({skull:{cx,cy,rx,ry},L},p,seed,rev){
     for(let i=0;i<5;i++){
       const depth=fall*(36+23*r())-i*2
       const a=path('hair',[x+25,y+4])
-      const tip=[x+8-(1-even)*texture*(14+depth*.38-i*2-9*p.flow),Math.min(L.brow[1]+5,y+depth)]
+      const tip:Point=[x+8-(1-even)*texture*(14+depth*.38-i*2-9*p.flow),Math.min(L.brow[1]+5,y+depth)]
       a.c([x+42,y-40],[x-18*amount*texture,y-21],tip)
       a.c(plus(tip,6,-5),[x+12,y-5],[x+19,y+12])
       parts.push(a)
@@ -162,7 +165,7 @@ export function hair({skull:{cx,cy,rx,ry},L},p,seed,rev){
     const [x,y]=polar(t,size*.64-2)
     const bun=path('hair',[x+size,y])
     for(let i=0;i<9;i++){
-      const at=(u,h)=>[x+h*Math.cos(u*Math.PI*2/9),y+h*Math.sin(u*Math.PI*2/9)]
+      const at=(u:number,h:number):Point=>[x+h*Math.cos(u*Math.PI*2/9),y+h*Math.sin(u*Math.PI*2/9)]
       bun.c(at(i+.27,size*1.13),at(i+.72,size*(1.12+curl*.2)),at(i+1,size))
     }
     parts.push(bun)
@@ -178,11 +181,11 @@ export function hair({skull:{cx,cy,rx,ry},L},p,seed,rev){
   return {parts,guide}
 }
 
-export function beard({L},p,years){
+export function beard({L}:Shape,p:HumanTraits,years:number){
   if(years<16 || p.density<.09) return []
-  const parts=[], size=(6+45*unit(p.beardLength)**2)*(.52+p.density)
+  const parts:Path[]=[], size=(6+45*unit(p.beardLength)**2)*(.52+p.density)
   const join=p.link*.45+p.density*.6
-  const regions=[
+  const regions:[number,Point,number,number,number,boolean?][]=[
     [p.moustache,L.subnasal,6,7+size*.24,-7],
     [p.goatee,plus(L.chin,1,-3),13,size+13,-1,true],
     [p.cheek,plus(L.under,2,-18),15,19+size*.63,1],
@@ -205,7 +208,7 @@ export function beard({L},p,years){
   return parts
 }
 
-export function clothing({L},p){
+export function clothing({L}:Shape,p:HumanTraits){
   const x=L.throat[0],back=L.back[0], y=Math.min(218,L.throat[1]+4-9*p.collar)
   const front=x-6-6*p.opening, rear=back+10+6*p.tilt
   const hem=L.chest[0]-8-6*p.spread, shoulder=214-9*p.padding

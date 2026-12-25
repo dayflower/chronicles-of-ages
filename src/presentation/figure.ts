@@ -2,8 +2,8 @@
 
 import { stream } from "../core/rng.ts";
 import type { Look } from "../simulation/project.ts";
-import { data } from "./avatar/common/geometry.js";
-import { generateAvatar, type Recipe } from "./avatar/index.js";
+import { data } from "./avatar/common/geometry.ts";
+import { generateAvatar, type Recipe } from "./avatar/index.ts";
 import { h } from "./dom.ts";
 
 const TYPES = {

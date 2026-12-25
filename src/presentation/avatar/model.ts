@@ -1,4 +1,5 @@
-import {clamp,sampleGroups} from './common/random.js'
+import type {Correction,Gender,Recipe,TraitsOf} from './common/types.ts'
+import {clamp,sampleGroups} from './common/random.ts'
 const groups={
   anatomy:'size aspect length strength angle flesh round relief projection slope development mandible neck shoulders posture',
   face:'brow depth',
@@ -11,16 +12,19 @@ const groups={
   clothing:'collar opening tilt padding spread hood drape',
   aging:'tempo maturity loss',
   expression:'upperBias lowerBias frameBias'
-}
-export const identity=(seed,revisions)=>sampleGroups(groups,seed,revisions)
+} as const
+type Base=TraitsOf<typeof groups>
+type Aged=Base&Record<'child'|'old'|'youth',number>
+export type HumanTraits=Omit<Aged,'tie'>&{tie:boolean}
+export const identity=(seed:string|number,revisions?:Record<string,number>)=>sampleGroups(groups,seed,revisions)
 export const ages={child:7,young:21,adult:42,elderly:78}
-export function adjust(base,gender,age){
+export function adjust(base:Base,gender:Gender,age:NonNullable<Recipe['age']>){
   const years=typeof age==='number'?clamp(age,4,95):ages[age]
   if(!Number.isFinite(years)||!['male','female','neutral'].includes(gender)) throw Error('Invalid age or gender')
   const child=clamp((21-years)/16+.09*base.maturity,0,1)
   const old=clamp((years-45)/34+.17*base.tempo,0,1)
   const youth=clamp(1-Math.abs(years-20)/21,0,1)
-  const bias=b=>(gender==='neutral'?b:((gender==='male'?1:-1)*.78+.32*b))*(1-.88*child)
+  const bias=(b:number)=>(gender==='neutral'?b:((gender==='male'?1:-1)*.78+.32*b))*(1-.88*child)
   const a=bias(base.upperBias), b=bias(base.lowerBias), t=bias(base.frameBias)
   const sex={...base,strength:base.strength+.55*b,slope:base.slope+.53*a,
     brow:base.brow+.62*a,depth:base.depth+.36*a,mandible:base.mandible+.6*b,
@@ -44,18 +48,19 @@ export function adjust(base,gender,age){
     mandible:sex.mandible-.45*youth-.62*child}
   return {years,sex,aged}
 }
-export function constrain(values,overrides={}){
-  const p={}, corrections=[]
+export function constrain(values:Aged,overrides:NonNullable<Recipe['overrides']>={}){
+  const p:Record<string,number>={}, corrections:Correction[]=[]
+  let tie=false
   for(const [k,v] of Object.entries(values)){
     if(k==='tie'){
       const setting=overrides.tie??v
       // Preserve the decision encoded by numeric recipes from older versions.
-      p.tie=typeof setting==='boolean'?setting:setting>-.06
+      tie=typeof setting==='boolean'?setting:setting>-.06
       continue
     }
     const n=Object.hasOwn(overrides,k)? Number(overrides[k]):v
     p[k]=Number.isFinite(n)?clamp(n,['child','youth','old'].includes(k)?0:-1,1):clamp(v)
     if(n!==p[k]) corrections.push([k,n,p[k]])
   }
-  return {p,corrections}
+  return {p:{...p,tie} as HumanTraits,corrections}
 }

@@ -1,24 +1,25 @@
-export function path(name,start){
-  const segments=[]
+import type {Landmarks,Path,Point,Segment,Vertex} from './types.ts'
+export function path(name:string,start:Point):Path{
+  const segments:Segment[]=[]
   return {name,start,segments,
     c(a,b,end){segments.push([a,b,end])},
     line(end){this.c(segments.at(-1)?.[2]??start,end,end)}
   }
 }
-export function sample(a,i,t){
+export function sample(a:Path,i:number,t:number){
   const start=i?a.segments[i-1][2]:a.start
   const [u,v,w]=a.segments[i],s=1-t
-  return [0,1].map(k=>s**3*start[k]+3*t*s*s*u[k]+3*t*t*s*v[k]+t**3*w[k])
+  return [0,1].map(k=>s**3*start[k]+3*t*s*s*u[k]+3*t*t*s*v[k]+t**3*w[k]) as Point
 }
-export const coord=point=>point.map(x=>+x.toFixed(3)).join(' ')
+export const coord=(point:Point)=>point.map(x=>+x.toFixed(3)).join(' ')
 // Holes are closed subpaths cut out with the even-odd rule.
-export const data=a=>[a,...a.holes??[]].map(b=>
+export const data=(a:Path)=>[a,...a.holes??[]].map(b=>
   'M'+coord(b.start)+b.segments.map(s=>'C'+s.map(coord).join(' ')).join('')+'Z').join('')
 
 // Smooth closed contour through the points. A truthy third element marks a corner.
-export function contour(name,points){
-  const n=points.length,a=path(name,points[0].slice(0,2))
-  const handle=(i,j)=>{
+export function contour(name:string,points:readonly Vertex[]){
+  const n=points.length,a=path(name,points[0].slice(0,2) as Point)
+  const handle=(i:number,j:number):Point=>{
     const [x,y,corner]=points[i],[u,v]=points[j]
     if(corner)return [x,y]
     const before=points[(i+n-1)%n],after=points[(i+1)%n]
@@ -28,35 +29,36 @@ export function contour(name,points){
   }
   for(let i=0;i<n;i++){
     const j=(i+1)%n
-    a.c(handle(i,j),handle(j,i),points[j].slice(0,2))
+    a.c(handle(i,j),handle(j,i),points[j].slice(0,2) as Point)
   }
   return a
 }
 
 // Rotate and scale a point around a center, keeping its corner mark.
-export const turn=([x,y,corner],[cx,cy],angle,scale=1)=>{
+// The mark is left out of the result type, because only contour() reads it.
+export const turn=([x,y,corner]:Vertex,[cx,cy]:Vertex,angle:number,scale=1):Point=>{
   const c=Math.cos(angle)*scale,s=Math.sin(angle)*scale
-  const point=[cx+c*(x-cx)-s*(y-cy),cy+s*(x-cx)+c*(y-cy)]
-  return corner?[...point,1]:point
+  const point:Point=[cx+c*(x-cx)-s*(y-cy),cy+s*(x-cx)+c*(y-cy)]
+  return corner?[...point,1] as Vertex as Point:point
 }
 
-export const corner=([x,y])=>[x,y,1]
+export const corner=([x,y]:Vertex):Vertex=>[x,y,1]
 
-export const oval=(name,cx,cy,rx,ry=rx,angle=0)=>contour(name,Array.from({length:8},(_,i)=>{
+export const oval=(name:string,cx:number,cy:number,rx:number,ry=rx,angle=0)=>contour(name,Array.from({length:8},(_,i)=>{
   const a=i*Math.PI/4
   return turn([cx+rx*Math.sin(a),cy-ry*Math.cos(a)],[cx,cy],angle)
 }))
 // Cut holes out of a path.
-export const pierced=(a,...holes)=>Object.assign(a,{holes})
+export const pierced=(a:Path,...holes:Path[]):Path=>Object.assign(a,{holes})
 
 // Paths may share point arrays, so each one is moved only once.
-export function relocate(paths,map,extra=[]){
+export function relocate(paths:Path[],map:(pt:Point)=>Point,extra:Point[]=[]){
   const points=paths.flatMap(a=>[a,...a.holes??[]]).flatMap(a=>[a.start,...a.segments.flat()])
   for(const pt of new Set([...points,...extra]))[pt[0],pt[1]]=map(pt)
 }
 
 // Center a floating figure and shrink it if its full extent does not fit.
-export function center(paths,L){
+export function center(paths:Path[],L:Landmarks){
   const points=paths.flatMap(a=>[a.start,...a.segments.flat()])
   const [x0,x1,y0,y1]=[0,1].flatMap(k=>{
     const values=points.map(pt=>pt[k])

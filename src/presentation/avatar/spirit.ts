@@ -1,6 +1,7 @@
-import {sampleGroups,traits,formOf,stream} from './common/random.js'
-import {contour,turn,corner,oval,pierced,relocate,center} from './common/geometry.js'
-import {validate,flatten,inside} from './common/check.js'
+import type {Landmarks,Path,Point,Random,Recipe,TraitsOf,Vertex} from './common/types.ts'
+import {sampleGroups,traits,formOf,stream} from './common/random.ts'
+import {contour,turn,corner,oval,pierced,relocate,center} from './common/geometry.ts'
+import {validate,flatten,inside} from './common/check.ts'
 
 export const spiritGroups={
   core:'size aspect eyes gaze',
@@ -8,18 +9,22 @@ export const spiritGroups={
   drift:'lean spread',
   motes:'moteForm amount scatter',
   fade:'fade'
-}
-export const spiritTypes=['wisp','gale','halo','frost']
+} as const
+type Traits=TraitsOf<typeof spiritGroups>
+type Curve=(t:number)=>Point
+type Width=(t:number)=>number
+interface Shape{body:Path,flow:Path[],L:Landmarks}
+export const spiritTypes=['wisp','gale','halo','frost'] as const
 
 const forms=['eyes','flowForm','moteForm']
 const TAU=2*Math.PI
 // Map a control to a whole number between two limits.
-const count=(value,low,high)=>Math.round(low+(high-low)*(value+1)/2)
-const polar=(r,a)=>[r*Math.sin(a),-r*Math.cos(a)]
+const count=(value:number,low:number,high:number)=>Math.round(low+(high-low)*(value+1)/2)
+const polar=(r:number,a:number):Point=>[r*Math.sin(a),-r*Math.cos(a)]
 
 // Strip of varying half-width along a curve. A width of zero at either end gives a sharp tip.
-function ribbon(name,spine,width,n=10){
-  const left=[],right=[]
+function ribbon(name:string,spine:Curve,width:Width,n=10){
+  const left:Vertex[]=[],right:Vertex[]=[]
   for(let i=0;i<=n;i++){
     const t=i/n,[x,y]=spine(t),w=width(t)
     if(w<.05){left.push([x,y,1]);continue}
@@ -32,9 +37,9 @@ function ribbon(name,spine,width,n=10){
 }
 
 // Waving strand that leaves a point at an angle measured clockwise from upright.
-function strand(at,angle,length,width,amp,phase,bend=0){
+function strand(at:Point,angle:number,length:number,width:number,amp:number,phase:number,bend=0){
   const c=Math.cos(angle),s=Math.sin(angle)
-  const spine=t=>{
+  const spine:Curve=t=>{
     const u=length*t,v=amp*t*Math.sin(phase+4.4*t)+bend*length*t*t
     return [at[0]+u*s+v*c,at[1]-u*c+v*s]
   }
@@ -42,7 +47,7 @@ function strand(at,angle,length,width,amp,phase,bend=0){
 }
 
 // Holes for no eyes, one eye or a pair around a point.
-function eyes(p,[x,y],r,angle=0){
+function eyes(p:Traits,[x,y]:Point,r:number,angle=0){
   const form=formOf(p.eyes),tall=r*(.23+.07*p.gaze),wide=r*(.17-.03*p.gaze)
   if(form===0)return []
   if(form===1)return [oval('body',x,y,wide*1.35,tall*1.25,angle)]
@@ -53,9 +58,9 @@ function eyes(p,[x,y],r,angle=0){
 }
 
 // A round core with tongues of flame. The eyes sit opposite to the flames, which start clear of them.
-function wisp(p,thin,random){
+function wisp(p:Traits,thin:number,random:Random):Shape{
   const r=37+6*p.size,form=formOf(p.flowForm),lean=.3*p.lean
-  const aim=form===2?1.15+lean:lean,rx=r*(1+.1*p.aspect),ry=r*(1-.1*p.aspect),flow=[]
+  const aim=form===2?1.15+lean:lean,rx=r*(1+.1*p.aspect),ry=r*(1-.1*p.aspect),flow:Path[]=[]
   let body
   if(form===1){
     // Short flames surround the core and lick upward.
@@ -86,9 +91,9 @@ function wisp(p,thin,random){
 }
 
 // Bands of wind without a core. The eyes open in the widest band.
-function gale(p,thin,random){
-  const form=formOf(p.flowForm),flow=[],heavy=(1+.16*p.size)*(.55+.45*thin)
-  const open=(spine,at,w)=>{
+function gale(p:Traits,thin:number,random:Random):Shape{
+  const form=formOf(p.flowForm),flow:Path[]=[],heavy=(1+.16*p.size)*(.55+.45*thin)
+  const open=(spine:Curve,at:number,w:number)=>{
     const a=spine(at-.01),b=spine(at+.01)
     return eyes(p,spine(at),w*1.9,Math.atan2(b[1]-a[1],b[0]-a[0]))
   }
@@ -97,7 +102,7 @@ function gale(p,thin,random){
     const n=count(p.strands,2,4),R=94+12*p.length,turns=.92+.16*p.spread
     for(let k=0;k<n;k++){
       const start=k*TAU/n+.9*p.lean,squash=1-.14*(p.aspect+1)
-      const spine=t=>{
+      const spine:Curve=t=>{
         const [x,y]=polar(R*(1-.8*t)*(1+.06*p.wave*Math.sin(5*t*Math.PI)),start+turns*TAU*t)
         return [x,y*squash]
       }
@@ -112,7 +117,7 @@ function gale(p,thin,random){
     for(let k=0;k<n;k++){
       const u=k/(n-1),W=(84+14*p.spread)*(1-.78*u**.8),dip=W*(.26+.08*p.aspect)
       const x=(13+11*p.wave)*Math.sin(u*5+1)*u+42*p.lean*u,y=height*(u-.5)-(k?0:height/n*.28),side=k%2?-1:1
-      const spine=t=>[x+side*W*Math.cos(Math.PI*(1.08*t-.04)),y+dip*Math.sin(Math.PI*t)+side*6*(t-.5)]
+      const spine:Curve=t=>[x+side*W*Math.cos(Math.PI*(1.08*t-.04)),y+dip*Math.sin(Math.PI*t)+side*6*(t-.5)]
       const w=height/n*(k?.36:.52)*heavy*(1-.45*u)
       const band=ribbon(k?'flow':'body',spine,t=>w*Math.sin(Math.PI*t)**.7,12)
       flow.push(k?band:pierced(band,...open(spine,.5,w)))
@@ -123,8 +128,8 @@ function gale(p,thin,random){
     for(let k=0;k<n;k++){
       const row=k?Math.ceil(k/2)*(k%2?-1:1):0,y=row*gap,up=row>0?-1:1
       const l=(142+24*p.length)*(k?.62+.25*random():1),x=k?(random()-.35)*46:0,rho=gap*(k?.33:.42)*(1+.12*p.aspect)
-      const spine=t=>{
-        const slant=(px,py)=>[px,py-px*.3*p.lean]
+      const spine:Curve=t=>{
+        const slant=(px:number,py:number):Point=>[px,py-px*.3*p.lean]
         if(t<.55){
           const u=t/.55
           return slant(x+l*(.5-u),y+(5+4*p.wave)*Math.sin(Math.PI*2*u)*(1-u))
@@ -137,18 +142,18 @@ function gale(p,thin,random){
       flow.push(k?band:pierced(band,...open(spine,.4,w)))
     }
   }
-  return {body:flow.shift(),flow,L:{center:[0,0]}}
+  return {body:flow.shift()!,flow,L:{center:[0,0]}}
 }
 
 // A bright core inside broken rings or rays.
-function halo(p,thin,random){
-  const r=30+6*p.size,form=formOf(p.flowForm),flow=[],R=84+12*p.length
+function halo(p:Traits,thin:number,random:Random):Shape{
+  const r=30+6*p.size,form=formOf(p.flowForm),flow:Path[]=[],R=84+12*p.length
   const squash=1-.1*(p.aspect+1),phase=random()*TAU,tilt=.6*p.lean
-  const arcs=(radius,n,w,start)=>{
+  const arcs=(radius:number,n:number,w:number,start:number)=>{
     const gap=(.32+.16*p.spread)*Math.min(1,3/n)
     for(let k=0;k<n;k++){
       const from=start+k*TAU/n,sweep=TAU/n-gap
-      const spine=t=>{
+      const spine:Curve=t=>{
         const a=from+sweep*t
         return turn(polar(radius*(1+.035*(p.wave+1)*Math.sin(3*a)),a).map((v,i)=>i?v*squash:v),[0,0],tilt)
       }
@@ -164,7 +169,7 @@ function halo(p,thin,random){
     for(let k=0;k<n;k++){
       const a=k*TAU/n+tilt,long=k%2===0,from=r*(1.32+.14*p.spread)
       const l=(R+22-from)*(long?1:.55),w=Math.min(8.5,TAU*from/n*.36)*thin,c=polar(1,a),s=[-c[1],c[0]]
-      const spine=t=>[0,1].map(i=>(c[i]*(from+l*t)+s[i]*(3+3*p.wave)*Math.min(1,l/50)*Math.sin(TAU*t)*t)*(i?squash:1))
+      const spine:Curve=t=>[0,1].map(i=>(c[i]*(from+l*t)+s[i]*(3+3*p.wave)*Math.min(1,l/50)*Math.sin(TAU*t)*t)*(i?squash:1)) as Point
       flow.push(ribbon('flow',spine,t=>w*(t<.25?Math.sin(Math.PI*2*t):((1-t)/.75)**.8),8))
     }
   }
@@ -173,17 +178,17 @@ function halo(p,thin,random){
 }
 
 // Straight-edged spike. The shoulder is the fraction of its length where it starts to narrow.
-function shard(at,angle,length,width,shoulder=.7,base=.7){
+function shard(at:Point,angle:number,length:number,width:number,shoulder=.7,base=.7){
   const c=Math.cos(angle),s=Math.sin(angle)
   return contour('flow',[[-width*base,0],[-width,length*shoulder],[-width*.15,length],[width,length*(shoulder-.1)],[width*base,0]]
     .map(([v,u])=>[at[0]+u*s+v*c,at[1]-u*c+v*s,1]))
 }
 
 // Angular ice around a faceted core.
-function frost(p,thin,random){
-  const form=formOf(p.flowForm),flow=[],uneven=(p.wave+1)/2,L={core:[0,0]}
+function frost(p:Traits,thin:number,random:Random):Shape{
+  const form=formOf(p.flowForm),flow:Path[]=[],uneven=(p.wave+1)/2,L:Landmarks={core:[0,0]}
   const r=(form===0?27:35)+5*p.size,squash=1-.1*(p.aspect+1),tilt=.45*p.lean
-  const facets=(angles,x=1,y=1)=>contour('body',angles.map(a=>corner(polar(r,a)).map((v,i)=>v*[x,y,1][i])))
+  const facets=(angles:number[],x=1,y=1)=>contour('body',angles.map(a=>corner(polar(r,a)).map((v,i)=>v*[x,y,1][i])))
   const hexagon=[0,1,2,3,4,5].map(k=>k*TAU/6)
   let body
   if(form===0){
@@ -228,8 +233,8 @@ function frost(p,thin,random){
 }
 
 // Small lights that keep clear of the other shapes.
-function motes(p,paths,random){
-  const form=formOf(p.moteForm),n=count(p.amount,3,11)+Math.round(4*(p.fade+1)),placed=[]
+function motes(p:Traits,paths:Path[],random:Random){
+  const form=formOf(p.moteForm),n=count(p.amount,3,11)+Math.round(4*(p.fade+1)),placed:{at:Point,s:number}[]=[]
   const outlines=paths.map(a=>flatten(a,4)),taken=outlines.flat()
   const [cx,cy,rx,ry]=[0,1].map(k=>{
     const values=taken.map(pt=>pt[k]),low=Math.min(...values),high=Math.max(...values)
@@ -239,7 +244,7 @@ function motes(p,paths,random){
   // Search farther out when the shapes leave little room.
   for(let tries=0;tries<n*24&&placed.length<n;tries++){
     const [x,y]=polar(1,random()*TAU),d=reach*(.55+.45*random())*(1+.5*tries/(n*24)),s=2.6+4*random()**2
-    const at=[cx+x*d*Math.max(rx,70),cy+y*d*Math.max(ry,70)]
+    const at:Point=[cx+x*d*Math.max(rx,70),cy+y*d*Math.max(ry,70)]
     if(outlines.some(outline=>inside(at,outline)))continue
     if(taken.some(q=>Math.hypot(q[0]-at[0],q[1]-at[1])<s*1.7+5))continue
     if(placed.some(q=>Math.hypot(q.at[0]-at[0],q.at[1]-at[1])<(q.s+s)*1.7+4))continue
@@ -258,8 +263,9 @@ function motes(p,paths,random){
 
 const builders={wisp,gale,halo,frost}
 
-export function generateSpirit({seed='npc-482',type='wisp',revisions={},overrides={}}){
-  if(!spiritTypes.includes(type))throw Error('Invalid spirit type')
+export function generateSpirit({seed='npc-482',type:requested='wisp',revisions={},overrides={}}:Recipe){
+  const type=spiritTypes.find(known=>known===requested)
+  if(!type)throw Error('Invalid spirit type')
   const base=sampleGroups(spiritGroups,seed,revisions)
   const {p,corrections}=traits(base,overrides,forms)
   // Fading thins the strands and scatters more light.

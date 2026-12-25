@@ -1,20 +1,21 @@
-import {sample} from './geometry.js'
-import {clamp} from './random.js'
+import type {Correction,Path,Point} from './types.ts'
+import {sample} from './geometry.ts'
+import {clamp} from './random.ts'
 
-export function flatten(path,n=8){
+export function flatten(path:Path,n=8){
   const points=[path.start]
   for(let i=0;i<path.segments.length;i++)
     for(let j=1;j<=n;j++) points.push(sample(path,i,j/n))
   points.push(path.start)
   return points
 }
-const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
-function crosses(a,b,c,d){
+const cross=(a:Point,b:Point,c:Point)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
+function crosses(a:Point,b:Point,c:Point,d:Point){
   if(Math.max(a[1],b[1])<Math.min(c[1],d[1])||Math.min(a[1],b[1])>Math.max(c[1],d[1])) return false
   return cross(a,b,c)*cross(a,b,d)<-1e-9 && cross(c,d,a)*cross(c,d,b)<-1e-9
 }
-export function crossing(points){
-  const order=[]
+export function crossing(points:Point[]):[number,number]|undefined{
+  const order:{i:number,min:number,max:number}[]=[]
   for(let i=1;i<points.length;i++)order.push({i,min:Math.min(points[i-1][1],points[i][1]),max:Math.max(points[i-1][1],points[i][1])})
   order.sort((a,b)=>a.min-b.min)
   for(let k=0;k<order.length;k++){
@@ -25,7 +26,7 @@ export function crossing(points){
     }
   }
 }
-export function inside([x,y],polygon){
+export function inside([x,y]:Point,polygon:Point[]){
   let odd=false
   for(let i=1;i<polygon.length;i++){
     const [a,b]=polygon[i-1],[c,d]=polygon[i]
@@ -33,9 +34,9 @@ export function inside([x,y],polygon){
   }
   return odd
 }
-export function validate(body,parts,log){
-  const paths=[]
-  let outline
+export function validate(body:Path,parts:Path[],log:Correction[]){
+  const paths:{a:Path,poly:Point[],name:string}[]=[]
+  let outline:Point[]=[]
   for(const a of [body,...parts]){
     for(const xy of [a,...a.holes??[]].flatMap(b=>[b.start,...b.segments.flat()])){
       for(let i=0;i<2;i++){

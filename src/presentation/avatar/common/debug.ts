@@ -1,9 +1,12 @@
-import {coord,data} from './geometry.js'
-import {flatten} from './check.js'
-const line=(a,b)=>'<path d="M'+coord(a)+'L'+coord(b)+'"/>'
-const dot=([x,y],fill)=>`<circle cx="${x}" cy="${y}" fill="${fill}" r="1.1" stroke="white"/>`
-export function debugSvg(a,paths,d,right){
-  const {cx=128,cy,rx,ry}=a.skull??{}
+import type {Figure,Path,Point} from './types.ts'
+import {coord,data} from './geometry.ts'
+import {flatten} from './check.ts'
+export type DebugLayer='layers'|'skull'|'lines'|'guide'|'box'|'outline'|'handles'|'controls'|'points'|'names'
+export type DebugOptions=Partial<Record<DebugLayer,boolean>>
+const line=(a:Point,b:Point)=>'<path d="M'+coord(a)+'L'+coord(b)+'"/>'
+const dot=([x,y]:Point,fill:string)=>`<circle cx="${x}" cy="${y}" fill="${fill}" r="1.1" stroke="white"/>`
+export function debugSvg(a:Figure,paths:Path[],d:DebugOptions,right:boolean){
+  const {cx,cy,rx,ry}=a.skull??{cx:128,cy:0,rx:0,ry:0}
   let html='<g fill="none" stroke-width=".4" stroke="#3696db">'
   if(d.skull && a.skull) html+=`<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"/>`
   if(d.lines && a.skull) html+=line([cx,0],[cx,256])+[cy,a.L.brow[1],a.L.subnasal[1],a.L.under[1]].map(y=>line([0,y],[256,y])).join('')

@@ -1,12 +1,14 @@
-import {clamp} from './common/random.js'
-import {path,sample} from './common/geometry.js'
-export function anatomy(p,corrections){
-  function limit(k,v,l,h){
+import type {Correction,Landmarks,Point} from './common/types.ts'
+import type {HumanTraits} from './model.ts'
+import {clamp} from './common/random.ts'
+import {path,sample} from './common/geometry.ts'
+export function anatomy(p:HumanTraits,corrections:Correction[]){
+  function limit(k:string,v:number,l:number,h:number){
     const n=clamp(v,l,h)
     if(n!==v) corrections.push([k,v,n])
     return n
   }
-  const L={}, pt=(k,x,y)=>L[k]=[x,y]
+  const L:Landmarks={}, pt=(k:string,x:number,y:number):Point=>L[k]=[x,y]
   const rx=64+3*p.child+5*p.size+8*p.aspect, ry=65+5*p.size-5*p.aspect
   const cx=Math.max(rx+40,121-8*p.posture-4*p.old), top=29-4*p.size, cy=top+ry
   const f=cx-rx-3*p.projection+2*p.old
@@ -60,12 +62,12 @@ export function anatomy(p,corrections){
   c([rear-2,170],[nx-6,158],pt('nape',nx,149))
   c([nx+9,135.5],[cx+rx,cy+28],pt('occiput',cx+rx,cy))
   c([cx+rx,cy-.6*ry],[cx+.59*rx,top],L.crown)
-  for(const [key,i,t] of [['forehead',1,.42],['glabella',2,.35],['orbit',2,.78],['neckFront',15,.28],['neckBack',18,.4]]){
+  for(const [key,i,t] of [['forehead',1,.42],['glabella',2,.35],['orbit',2,.78],['neckFront',15,.28],['neckBack',18,.4]] as [string,number,number][]){
     L[key]=sample(a,i,t)
   }
   return {body:a,L,skull:{cx,cy,rx,ry}}
 }
-export function validateAnatomy(L){
+export function validateAnatomy(L:Landmarks){
   const order=['crown','frontal','brow','root','bridge','tip','subnasal','philtrum','upper','mouth','lower','groove','chin','under']
   for(let i=1;i<order.length;i++)
     if(L[order[i]][1]<=L[order[i-1]][1]) throw Error(order[i])

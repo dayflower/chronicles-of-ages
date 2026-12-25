@@ -6,7 +6,7 @@ import {
   SAPIENTS,
   SPECIAL_MOVES,
 } from "../src/data/semantics.ts";
-import { generateAvatar } from "../src/presentation/avatar/index.js";
+import { generateAvatar } from "../src/presentation/avatar/index.ts";
 import { CREATURES, recipeOf } from "../src/presentation/figure.ts";
 
 const look = (id: string, sapient: string | null, noun: string | null = null) =>
