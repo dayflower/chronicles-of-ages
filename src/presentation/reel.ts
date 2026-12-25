@@ -4,7 +4,7 @@ import type { EpilogueModel } from "../simulation/project.ts";
 import { type Children, h } from "./dom.ts";
 import { figure } from "./figure.ts";
 
-const FADE = 900, // matches the transition of .reel-page
+const FADE = 500, // matches the transition of .reel-page
   PLACES = 5; // the most places on one page, so that it fits a phone
 
 interface Page {
@@ -81,7 +81,7 @@ export function reel(vm: EpilogueModel, done: () => void) {
     stage.replaceChildren(node);
     node.getBoundingClientRect(); // settles the hidden state, so that the page fades in
     node.classList.add("on");
-    if (!still) timer = setTimeout(rest, FADE + 1200 + page.length * 90);
+    if (!still) timer = setTimeout(rest, FADE + 600 + page.length * 75);
   };
   const rest = () => {
     // Nobody is watching a hidden tab, so the page waits there.

@@ -863,7 +863,7 @@ button.card:disabled {
   gap: 24px;
   justify-items: center;
   opacity: 0;
-  transition: opacity 0.9s ease;
+  transition: opacity 0.5s ease;
 }
 .reel-page.on {
   opacity: 1;
