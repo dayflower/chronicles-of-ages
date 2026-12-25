@@ -117,11 +117,13 @@ function generateWorld(w: number, p: number | null) {
     if (job !== mine) return;
     loading.progress = s.progress;
     loading.label = `候補 ${s.candidate + 1} / 8`;
-    render();
+    view.updateLoading(app, loading);
   });
   job = mine;
+  const dived = view.diveEnd(app);
   mine.promise
-    .then((r) => {
+    .then(async (r) => {
+      await dived; // a world made quickly must not cut the dive short
       if (job !== mine) return;
       job = null;
       if (!r.ok) {
@@ -679,7 +681,12 @@ function render() {
       { ...titleModel, sky, canResume: Boolean(slots.auto) },
       on,
     );
-  else if (screen === "loading") node = view.loadingView(loading, on);
+  else if (screen === "loading")
+    node = view.loadingView(
+      loading,
+      on,
+      app.querySelector<SVGElement>(".chart"),
+    );
   else if (screen === "failure") node = view.failureView(failure, on);
   else {
     const vm = project(ses, def, { disclose });

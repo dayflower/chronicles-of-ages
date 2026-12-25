@@ -13,7 +13,7 @@ import type {
   MapModel,
 } from "../simulation/project.ts";
 import type { Failure, MeansType, Offer } from "../types.ts";
-import { icon, meteor, routeBend, starChart } from "./art.ts";
+import { elapsed, icon, meteor, routeBend, starChart } from "./art.ts";
 import { type Attrs, type Children, h } from "./dom.ts";
 import { figure, portrait } from "./figure.ts";
 
@@ -234,20 +234,46 @@ export function titleView(m: TitleModel, on: Handlers) {
     ),
   );
 }
-export const loadingView = (m: LoadingModel, on: Handlers) =>
-  h(
+// The star chart of the title screen, if handed over, rushes past while the world is made.
+export function loadingView(
+  m: LoadingModel,
+  on: Handlers,
+  chart: SVGElement | null,
+) {
+  if (chart) {
+    chart.classList.remove("fresh");
+    // Moving the chart restarts its animations; the planets carry on from where they are.
+    chart.style.setProperty("--elapsed", elapsed());
+  }
+  return h(
     "main",
-    { class: "title" },
+    { class: "title loading" },
+    chart && h("div", { class: "dive", "aria-hidden": "true" }, chart),
     h(
       "div",
       {},
       h("h2", {}, "世界を編んでいる"),
       h("p", { class: "dim" }, `世界シード ${m.w}`),
       h("progress", { max: 1, value: m.progress, "aria-label": "生成の進み" }),
-      h("p", { class: "small dim" }, m.label),
+      h("p", { class: "small dim step" }, m.label),
       h("button", { onclick: on.cancel }, "やめる"),
     ),
   );
+}
+// Settles when the dive is over, or at once when there is none. Leaving the screen also ends it.
+export const diveEnd = (root: HTMLElement) =>
+  Promise.allSettled(
+    (root.querySelector(".dive")?.getAnimations?.() ?? []).map(
+      (a) => a.finished,
+    ),
+  );
+// Shows the progress in place, because drawing the screen again would restart the dive.
+export function updateLoading(root: HTMLElement, m: LoadingModel) {
+  const bar = root.querySelector("progress"),
+    step = root.querySelector(".step");
+  if (bar) bar.value = m.progress;
+  if (step) step.textContent = m.label;
+}
 export function failureView(m: FailureModel, on: Handlers) {
   const count: Record<string, number> = {};
   for (const f of m.failures) {

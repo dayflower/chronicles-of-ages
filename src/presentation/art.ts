@@ -34,6 +34,9 @@ export const icon = (op: string) =>
     h("path", { d: ICONS[op] ?? ICONS.status }),
   );
 
+// Time since the page opened, which sets how far the planets have travelled.
+export const elapsed = () => `${(performance.now() / 1000).toFixed(2)}s`;
+
 // Star chart behind the title: a sun, its planets on their orbits, and constellations.
 // The seed only picks the picture; the chart says nothing about the world of that seed.
 export function starChart(seed: number) {
@@ -164,7 +167,7 @@ export function starChart(seed: number) {
       "aria-hidden": "true",
       // Rendering the screen again must not send the planets back to the start.
       style: {
-        "--elapsed": `${(performance.now() / 1000).toFixed(2)}s`,
+        "--elapsed": elapsed(),
         // How far the sun is from its corner, within the range the styles allow.
         "--across": across,
         "--down": down,

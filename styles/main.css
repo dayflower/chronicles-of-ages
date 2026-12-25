@@ -177,6 +177,30 @@ ul {
     opacity: 0;
   }
 }
+/* Flies into the star chart while a world is generated, which usually takes a little longer. */
+.title > .dive {
+  /* Covers the whole page, unlike the column of text, so that the chart stays where it was. */
+  display: block;
+  width: auto;
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  animation:
+    dive 1.2s cubic-bezier(0.5, 0, 0.8, 0.5) forwards,
+    vanish 1.2s ease-in forwards;
+}
+@keyframes dive {
+  to {
+    transform: scale(7);
+  }
+}
+@keyframes vanish {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
 .stars {
   fill: var(--ink);
   opacity: 0.7;
@@ -957,6 +981,9 @@ button:hover:not(:disabled) {
   .chart.fresh,
   .planet {
     animation: none;
+  }
+  .title > .dive {
+    animation: vanish 1.2s ease-in forwards;
   }
   * {
     /* biome-ignore lint/complexity/noImportantStyles: must win over every rule for people who asked for less motion */

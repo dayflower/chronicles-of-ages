@@ -149,10 +149,22 @@ test("the whole interface can be driven from the title into play, menus and comb
     target: { w: { value: "-3" }, p: { value: "" } },
   });
   assert.match(app.textContent, /0から4294967295/);
+  const sky = app.querySelector(".chart");
   submit({
     preventDefault() {},
     target: { w: { value: "8" }, p: { value: "5" } },
   });
+  const loading = app.querySelector(".loading");
+  assert.ok(loading);
+  assert.equal(loading.querySelector(".chart"), sky, "the same sky carries on");
+  const bar = loading.querySelector("progress") as unknown as { value: number };
+  for (let i = 0; i < 200 && !Number(bar.value); i++) await settle(5);
+  assert.ok(Number(bar.value) > 0);
+  assert.equal(
+    app.querySelector(".loading"),
+    loading,
+    "progress does not restart the screen",
+  );
   for (let i = 0; i < 600 && !app.querySelector(".field"); i++)
     await settle(50);
   assert.ok(
