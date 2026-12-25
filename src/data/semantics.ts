@@ -397,6 +397,7 @@ export const SAPIENTS: Sapient[] = [
   {
     id: "human",
     word: "人間",
+    genders: { male: 48, female: 48, none: 4 },
     tags: ["flesh", "life"],
     needs: ["food", "sleep", "water"],
     body: ["拳", "踏み込み"],
@@ -405,6 +406,7 @@ export const SAPIENTS: Sapient[] = [
   {
     id: "construct",
     word: "自動人形",
+    genders: { male: 10, female: 10, none: 80 },
     tags: ["metal", "count"],
     needs: ["tuning", "light"],
     body: ["鋼の腕", "歯車打ち"],
@@ -413,6 +415,7 @@ export const SAPIENTS: Sapient[] = [
   {
     id: "shade",
     word: "影人",
+    genders: { male: 30, female: 30, none: 40 },
     tags: ["dark", "memory"],
     needs: ["memory", "name"],
     body: ["影爪", "影縫い"],
@@ -421,6 +424,7 @@ export const SAPIENTS: Sapient[] = [
   {
     id: "plantfolk",
     word: "樹人",
+    genders: { male: 30, female: 30, none: 40 },
     tags: ["life", "water"],
     needs: ["sap", "light"],
     body: ["枝の鞭", "根の一撃"],
@@ -429,6 +433,7 @@ export const SAPIENTS: Sapient[] = [
   {
     id: "beastfolk",
     word: "獣人",
+    genders: { male: 48, female: 48, none: 4 },
     tags: ["flesh", "wind"],
     needs: ["food", "warmth"],
     body: ["爪", "体当たり"],
@@ -437,6 +442,7 @@ export const SAPIENTS: Sapient[] = [
   {
     id: "blade",
     word: "意思ある道具",
+    genders: { male: 10, female: 10, none: 80 },
     tags: ["metal", "oath"],
     needs: ["name", "tuning"],
     body: ["刃", "柄打ち"],
@@ -445,6 +451,7 @@ export const SAPIENTS: Sapient[] = [
   {
     id: "spirit",
     word: "精霊",
+    genders: { male: 30, female: 30, none: 40 },
     tags: ["dream", "light"],
     needs: ["name", "sleep"],
     body: ["燐光", "突風"],

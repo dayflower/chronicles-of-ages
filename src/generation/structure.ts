@@ -356,13 +356,13 @@ export function buildPeople(b: Builder) {
   for (const [a, c] of pairs(r.shuffle(ids)).slice(0, r.range(2, 3))) {
     b.link("kin", a, c);
     b.link("kin", c, a);
-    bond(a, c, r.range(65, 95));
+    bond(a, c, kinFeeling(r));
     if (S.ents[a].lifeline === null && r.chance(0.5))
       S.ents[a].lifeline = S.ents[c].lifeline;
   }
   for (let i = 0; i < ids.length; i++) {
     const [a, c] = r.sample(ids, 2);
-    if (!feels(S, a, c))
+    if (!feels(S, a, c) && !S.rels[`kin:${a}>${c}`])
       bond(a, c, r.chance(0.75) ? r.range(25, 70) : -r.range(20, 50));
   }
   for (let i = 0; i < params.factions; i++) {
@@ -412,6 +412,12 @@ export function buildPeople(b: Builder) {
   b.settle();
   buildValues(b);
 }
+// Most relatives are close, some are distant and some have fallen out.
+const kinFeeling = (r: Rng) => {
+  const roll = r.next();
+  if (roll < 0.7) return r.range(65, 95);
+  return roll < 0.85 ? r.range(5, 40) : -r.range(20, 50);
+};
 const pairs = (l: string[]) => {
   const o: [string, string][] = [];
   for (let i = 0; i + 1 < l.length; i += 2) o.push([l[i], l[i + 1]]);

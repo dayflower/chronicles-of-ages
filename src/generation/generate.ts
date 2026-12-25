@@ -33,6 +33,7 @@ import { Builder, GenerationFailure } from "./builder.ts";
 import { buildProblems } from "./conflict.ts";
 import { layout, look, nameWorld } from "./dress.ts";
 import { makeFrame } from "./frame.ts";
+import { assignIdentity } from "./identity.ts";
 import { MINIMUM, scoreWorld, validateWorld } from "./quality.ts";
 import {
   addBypass,
@@ -92,6 +93,7 @@ export function buildCandidate(
   addCreatures(b);
   calmStart(b);
   discovery(b);
+  assignIdentity(b);
   nameWorld(b);
   layout(b);
   look(b);

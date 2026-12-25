@@ -202,9 +202,25 @@ export interface Route extends EntityBase {
   span: boolean;
   props: WithProps<"broken" | "sealed" | "danger">;
 }
+export type Gender = "male" | "female" | "none";
+// What the owner of the tie is to the other person. Love is one-way; two people who love each other are lovers.
+export type TieKind =
+  | "parent"
+  | "child"
+  | "elder"
+  | "younger"
+  | "relative"
+  | "formerLover"
+  | "loves";
+export interface Tie {
+  to: string;
+  kind: TieKind;
+}
 export interface Person extends EntityBase {
   kind: "person";
   sapient: string;
+  gender: Gender; // gender and ties are for description only
+  ties: Tie[];
   drives: Record<Drive, number>;
   skills: string[];
   caps: Cap[];
@@ -528,6 +544,7 @@ export interface Principle {
 export interface Sapient {
   id: string;
   word: string;
+  genders: Record<Gender, number>;
   tags: string[];
   needs: string[];
   body: string[];

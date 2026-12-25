@@ -208,11 +208,32 @@ test("names stay unique after normalisation", () => {
   for (let i = 0; i < 20; i++) {
     const n = new Namer(new Rng(i), ["heat", "name"]),
       d = n.dialect("x");
-    const l = Array.from({ length: 60 }, () =>
-      normalizeName(n.person(d, ["life"])),
+    const l = Array.from({ length: 60 }, (_, k) =>
+      normalizeName(
+        n.person(d, ["life"], (["male", "female", "none"] as const)[k % 3]),
+      ),
     );
     assert.equal(new Set(l).size, l.length);
   }
+});
+test("Japanese names suit the gender", () => {
+  const male = /(之助|彦|丸|斗|也|哉|すけ|じ|ろう|まる)$/,
+    female = /(子|江|乃|美|香|穂|の|り|み|え)$/;
+  for (const script of ["kanji", "kana"] as const)
+    for (let i = 0; i < 20; i++) {
+      const n = new Namer(new Rng(i), ["heat", "name"]);
+      n.script = script;
+      const d = n.dialect("x");
+      for (let k = 0; k < 10; k++) {
+        assert.doesNotMatch(n.person(d, ["life"], "female"), male);
+        assert.doesNotMatch(n.person(d, ["life"], "male"), female);
+        const plain = n.person(d, ["life"], "none");
+        if (script === "kanji") {
+          assert.doesNotMatch(plain, male);
+          assert.doesNotMatch(plain, female);
+        }
+      }
+    }
 });
 test("palettes keep readable contrast", () => {
   const r = new Rng(4);

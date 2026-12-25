@@ -1,0 +1,172 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { canonical } from "../src/core/rng.ts";
+import {
+  asPerson,
+  cloneState,
+  feels,
+  from,
+  has,
+  ofKind,
+} from "../src/core/state.ts";
+import { Builder } from "../src/generation/builder.ts";
+import { makeFrame } from "../src/generation/frame.ts";
+import { assignIdentity, FOND, HOSTILE } from "../src/generation/identity.ts";
+import {
+  buildFunctions,
+  buildPeople,
+  buildPlaces,
+} from "../src/generation/structure.ts";
+import { tieText, tieWord, valueReason } from "../src/language/describe.ts";
+import { project } from "../src/simulation/project.ts";
+import { start } from "../src/simulation/session.ts";
+import type { State, TieKind } from "../src/types.ts";
+import { fixture, world } from "./helpers.ts";
+
+// Only the stages that ties depend on, so that many casts can be checked quickly.
+function cast(seed: number) {
+  const b = new Builder(1, seed, 0, 0);
+  Object.assign(b.def, { version: 1, worldSeed: seed, candidate: 0 });
+  makeFrame(b);
+  buildPlaces(b);
+  buildFunctions(b);
+  buildPeople(b);
+  return b;
+}
+const OPPOSITE: Partial<Record<TieKind, TieKind>> = {
+  parent: "child",
+  child: "parent",
+  elder: "younger",
+  younger: "elder",
+  relative: "relative",
+  formerLover: "formerLover",
+};
+const ties = (S: State, p: string, q: string) =>
+  asPerson(S, p)
+    .ties.filter((t) => t.to === q)
+    .map((t) => t.kind);
+
+test("ties are consistent, varied and leave the rest of the world alone", () => {
+  const seen = new Set<string>();
+  for (let seed = 0; seed < 200; seed++) {
+    const b = cast(seed),
+      S = b.S,
+      before = cloneState(S);
+    assignIdentity(b);
+    let lovers = 0,
+      former = 0,
+      oneWay = 0;
+    for (const p of ofKind(S, "person")) {
+      const e = asPerson(S, p);
+      seen.add(e.gender);
+      const kin = from(S, "kin", p).map((r) => r.to);
+      for (const q of kin) {
+        assert.equal(ties(S, p, q).length, 1, "one word for each relative");
+        if (feels(S, p, q) < 0) seen.add("estranged");
+      }
+      for (const { to: q, kind } of e.ties) {
+        assert.notEqual(p, q);
+        seen.add(kind);
+        const back = ties(S, q, p),
+          opposite = OPPOSITE[kind];
+        if (opposite) assert.ok(back.includes(opposite), `${kind} is mutual`);
+        const blood = kind !== "loves" && kind !== "formerLover";
+        assert.equal(has(S, "kin", p, q), blood, "love is never among kin");
+        if (blood && kind !== "relative")
+          assert.equal(e.sapient, asPerson(S, q).sapient);
+        if (kind === "formerLover") {
+          former++;
+          assert.ok(feels(S, p, q) <= HOSTILE);
+        }
+        if (kind === "loves") {
+          if (back.includes("loves")) lovers++;
+          else {
+            oneWay++;
+            seen.add("one-way");
+          }
+          assert.ok(
+            feels(S, p, q) >= FOND || ties(S, p, q).includes("formerLover"),
+          );
+        }
+      }
+    }
+    assert.ok(lovers <= 4 && former <= 4 && oneWay <= 2);
+    if (lovers) seen.add("lovers");
+    for (const p of ofKind(S, "person")) {
+      const { gender: _g, ties: _t, ...rest } = asPerson(S, p);
+      assert.equal(canonical(rest), canonical(before.ents[p]));
+    }
+    assert.equal(canonical(S.rels), canonical(before.rels));
+  }
+  for (const k of [
+    ...["male", "female", "none"],
+    ...Object.keys(OPPOSITE),
+    ...["lovers", "one-way", "estranged"],
+  ])
+    assert.ok(seen.has(k), `${k} occurs`);
+});
+
+test("ties read from the right side", () => {
+  const { S, person, make, link } = fixture();
+  make(
+    person("a", {
+      gender: "female",
+      ties: [
+        { to: "b", kind: "child" },
+        { to: "c", kind: "loves" },
+        { to: "d", kind: "loves" },
+        { to: "d", kind: "formerLover" },
+      ],
+    }),
+  );
+  make(person("b", { gender: "none", ties: [{ to: "a", kind: "parent" }] }));
+  make(person("c", { ties: [{ to: "a", kind: "loves" }] }));
+  make(person("d", { ties: [{ to: "a", kind: "formerLover" }] }));
+  link("feels", "a", "b", -30);
+  assert.equal(tieText(S, "a", "b", "b"), "bの娘（折り合いは悪い）");
+  assert.equal(tieText(S, "b", "a", "あなた"), "あなたの親");
+  assert.equal(tieText(S, "a", "c", "c"), "cの恋人");
+  assert.equal(
+    tieText(S, "a", "d", "d"),
+    "dのかつての恋人（今も想いを寄せている）",
+  );
+  assert.equal(tieText(S, "d", "a", "a"), "aのかつての恋人");
+  const reason = (type: "kin" | "bond", who: string, holder: string) =>
+    valueReason(
+      S,
+      { kind: "loved", about: who, reasons: [{ type, who }] },
+      holder,
+    );
+  assert.equal(reason("kin", "a", "b"), "aはbの娘だ");
+  assert.equal(reason("bond", "c", "a"), "cはaの恋人だ");
+  // Whoever is loved from afar is not told.
+  asPerson(S, "c").ties = [];
+  assert.equal(tieText(S, "a", "c", "c"), "cに想いを寄せている");
+  assert.equal(tieWord(S, "a", "c"), null);
+  assert.equal(reason("bond", "a", "c"), "aはcにとって大切な相手だ");
+});
+
+test("the view names only people already met", () => {
+  const d = world(8),
+    s = start(d, 1),
+    S = s.S,
+    hero = d.hero;
+  // Meet each person alone, so that every tie to someone else must stay hidden.
+  for (const p of ofKind(S, "person").filter(
+    (q) => q !== hero && !asPerson(S, q).historic,
+  )) {
+    const vm = project({ ...s, seen: [p] }, d);
+    assert.ok(vm.mode === "field");
+    const met = new Set([hero, ...vm.people.map((x) => x.id)]);
+    const view = vm.people.find((x) => x.id === p);
+    assert.ok(view?.gender);
+    assert.equal(
+      view.ties.length,
+      new Set(
+        asPerson(S, p)
+          .ties.map((t) => t.to)
+          .filter((q) => met.has(q)),
+      ).size,
+    );
+  }
+});

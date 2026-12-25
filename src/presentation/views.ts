@@ -690,7 +690,7 @@ const peoplePane = (vm: FieldModel) => [
         h(
           "span",
           { class: "small dim" },
-          [p.body, ...p.office, ...p.ties].join("／"),
+          [p.body, p.gender, ...p.office, ...p.ties].join("／"),
         ),
         h(
           "span",

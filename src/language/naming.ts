@@ -1,6 +1,7 @@
 // Names are built from a phonology generated per world and specialised per region.
 import type { Rng } from "../core/rng.ts";
 import { KANJI } from "../data/semantics.ts";
+import type { Gender } from "../types.ts";
 
 type Tone = "soft" | "hard" | "bright";
 type Script = "katakana" | "kanji" | "kana" | "number";
@@ -69,47 +70,77 @@ const CODAS: Record<Tone, string[]> = {
   hard: ["ック", "ルド", "ム", "ズ", "ト", "ル"],
   bright: ["ット", "ーリ", "カ", "ン", "ピ", ""],
 };
-const KANA = [
-  "あや",
-  "いと",
-  "うた",
-  "かや",
-  "こと",
-  "さよ",
-  "すず",
-  "せり",
-  "たま",
-  "つゆ",
-  "とき",
-  "なぎ",
-  "はる",
-  "ひな",
-  "ふき",
-  "ほの",
-  "まゆ",
-  "みを",
-  "ゆら",
-  "よね",
-  "わか",
-  "しの",
-  "ちか",
-  "もえ",
-];
-const KANA_END = ["", "は", "の", "ね", "り", "め", "み"];
-const GIVEN = [
-  "之助",
-  "人",
-  "葉",
-  "乃",
-  "彦",
-  "子",
-  "也",
-  "江",
-  "丸",
-  "音",
-  "斗",
-  "羽",
-];
+// Japanese names follow gender: each has its own sounds, and the shared ones suit anyone.
+interface Lexicon {
+  own: Record<"male" | "female", string[]>;
+  shared: string[];
+}
+const KANA: Lexicon = {
+  own: {
+    male: [
+      "たけ",
+      "げん",
+      "そう",
+      "しん",
+      "こう",
+      "りく",
+      "いわ",
+      "とら",
+      "かず",
+      "よし",
+      "まさ",
+      "きよ",
+    ],
+    female: [
+      "あや",
+      "いと",
+      "うた",
+      "かや",
+      "こと",
+      "さよ",
+      "すず",
+      "せり",
+      "たま",
+      "つゆ",
+      "ひな",
+      "ふき",
+      "ほの",
+      "まゆ",
+      "みを",
+      "ゆら",
+      "よね",
+      "わか",
+      "ちか",
+      "もえ",
+    ],
+  },
+  shared: [
+    "とき",
+    "なぎ",
+    "はる",
+    "しの",
+    "そら",
+    "あお",
+    "ゆき",
+    "かぜ",
+    "ほし",
+    "いろ",
+  ],
+};
+const KANA_END: Record<Gender, string[]> = {
+  male: ["た", "すけ", "じ", "と", "ろう", "まる"],
+  female: ["", "は", "の", "ね", "り", "み", "え"],
+  none: ["", "ね", "は", "ら", "ほ"],
+};
+const GIVEN: Lexicon = {
+  own: {
+    male: ["之助", "彦", "丸", "斗", "也", "哉"],
+    female: ["子", "江", "乃", "美", "香", "穂"],
+  },
+  shared: ["葉", "音", "羽", "希", "季", "真"],
+};
+const suited = (l: Lexicon, g: Gender) =>
+  g === "none" ? l.shared : [...l.own[g], ...l.shared];
 
 export const normalizeName = (s: string) =>
   s
@@ -198,19 +229,28 @@ export class Namer {
     const t = tags.filter((x) => KANJI[x]);
     return this.rng.pick(KANJI[this.rng.pick(t.length ? t : this.tags)]);
   }
-  person(d: Dialect, tags: string[]) {
+  person(d: Dialect, tags: string[], gender: Gender) {
     const r = this.rng;
     return this.unique((x) => {
       if (this.script === "kanji")
         return (
-          this.root(r.chance(0.5) ? tags : Object.keys(KANJI)) + r.pick(GIVEN)
+          this.root(r.chance(0.5) ? tags : Object.keys(KANJI)) +
+          r.pick(suited(GIVEN, gender))
         );
       if (this.script === "kana")
-        return r.pick(KANA) + r.pick(KANA_END) + (x ? r.pick(KANA_END) : "");
+        return (x ? r.pick(KANA.shared) : "") + this.kana(gender);
       if (this.script === "number")
         return `${this.word(0, d)}${r.range(2, 99)}号`;
       return this.word(x + (this.length === 1 ? 1 : 0), d);
     });
+  }
+  kana(gender: Gender) {
+    const stem = this.rng.pick(suited(KANA, gender));
+    // A doubled sound such as "せりり" reads as a slip.
+    return (
+      stem +
+      this.rng.pick(KANA_END[gender].filter((e) => !e || !stem.endsWith(e[0])))
+    );
   }
   place(noun: string, d: Dialect, tags: string[]) {
     const r = this.rng;

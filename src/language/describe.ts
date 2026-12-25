@@ -2,10 +2,13 @@
 
 import { parts } from "../core/expr.ts";
 import {
+  alive,
   asFacility,
   asInfo,
+  asPerson,
   asRoute,
   asSource,
+  feels,
   one,
   placeOf,
 } from "../core/state.ts";
@@ -17,6 +20,7 @@ import type {
   Definition,
   Ending,
   Expr,
+  Gender,
   Info,
   Law,
   Op,
@@ -26,6 +30,7 @@ import type {
   RelationType,
   State,
   Term,
+  TieKind,
   Value,
 } from "../types.ts";
 import { sentence, V, type VerbForm } from "./grammar.ts";
@@ -298,13 +303,64 @@ export const endingText = (
     )
     .join("、");
 
-export function valueReason(S: State, v: GoalLike, holder: string) {
+const GENDER_WORDS: Record<Gender, string> = {
+  male: "男",
+  female: "女",
+  none: "無性",
+};
+export const genderWord = (S: State, p: string) =>
+  GENDER_WORDS[asPerson(S, p).gender];
+const KIN_WORDS: Record<
+  Exclude<TieKind, "formerLover" | "loves">,
+  Record<Gender, string>
+> = {
+  parent: { male: "父", female: "母", none: "親" },
+  child: { male: "息子", female: "娘", none: "子" },
+  elder: { male: "兄", female: "姉", none: "年上のきょうだい" },
+  younger: { male: "弟", female: "妹", none: "年下のきょうだい" },
+  relative: { male: "縁者", female: "縁者", none: "縁者" },
+};
+const tiesTo = (S: State, p: string, q: string) =>
+  asPerson(S, p)
+    .ties.filter((t) => t.to === q)
+    .map((t) => t.kind);
+// What p is to q, as a noun. One-way love is left out, because only the one who loves knows of it.
+export function tieWord(S: State, p: string, q: string) {
+  const kinds = tiesTo(S, p, q);
+  for (const k of kinds)
+    if (k !== "loves" && k !== "formerLover")
+      return KIN_WORDS[k][asPerson(S, p).gender];
+  if (kinds.includes("loves") && tiesTo(S, q, p).includes("loves"))
+    return "恋人";
+  return kinds.includes("formerLover") ? "かつての恋人" : null;
+}
+// One line about p's side of the tie to q, who is called `other`.
+export function tieText(S: State, p: string, q: string, other: string) {
+  const word = tieWord(S, p, q),
+    now = alive(S, p);
+  const longing =
+    word !== "恋人" && tiesTo(S, p, q).includes("loves")
+      ? `想いを寄せてい${now ? "る" : "た"}`
+      : "";
+  if (!word) return longing && `${other}に${longing}`;
+  if (longing)
+    return `${other}の${word}（${now ? "今も" : "最期まで"}${longing}）`;
+  const strained = word !== "かつての恋人" && feels(S, p, q) < 0;
+  return `${other}の${word}${strained ? `（折り合いは悪${now ? "い" : "かった"}）` : ""}`;
+}
+
+export function valueReason(S: State, v: GoalLike, holderId: string | null) {
   const r = v.reasons[0],
-    n = (id: string | null | undefined) => nameOf(S, id);
+    n = (id: string | null | undefined) => nameOf(S, id),
+    holder = n(holderId);
+  const word = r?.who && holderId ? tieWord(S, r.who, holderId) : null;
   if (!r) return "";
   const lines: Partial<Record<ReasonType, () => string>> = {
-    kin: () => `${n(r.who)}は${holder}の身内だ`,
-    bond: () => `${n(r.who)}は${holder}にとって大切な相手だ`,
+    kin: () => `${n(r.who)}は${holder}の${word ?? "身内"}だ`,
+    bond: () =>
+      word
+        ? `${n(r.who)}は${holder}の${word}だ`
+        : `${n(r.who)}は${holder}にとって大切な相手だ`,
     lifeline: () =>
       `${holder}の暮らしは、そこから得る${NEEDS[r.need ?? ""]?.word ?? "恵み"}に支えられている`,
     duty: () => `${holder}が長く守ってきた持ち場だ`,

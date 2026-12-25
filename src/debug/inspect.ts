@@ -151,6 +151,8 @@ export function inspect(def: Definition, ses: Session) {
         id: p,
         name: ent(S, p).name,
         place: placeOf(S, p),
+        gender: asPerson(S, p).gender,
+        ties: asPerson(S, p).ties,
         drives: asPerson(S, p).drives,
         utility: Math.round(utility(S, p) * 10) / 10,
         values: asPerson(S, p).values.map((v) => ({

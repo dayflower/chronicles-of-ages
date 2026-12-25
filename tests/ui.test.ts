@@ -99,7 +99,7 @@ Object.assign(globalThis, {
     body: new Element("body"),
     activeElement: null,
   },
-  location: { hash: "#v=1&w=9&p=5", origin: "http://localhost", pathname: "/" },
+  location: { hash: "#v=1&w=8&p=5", origin: "http://localhost", pathname: "/" },
   history: {
     replaceState(_a: unknown, _b: string, u: string) {
       globalThis.location.hash = u;
@@ -129,7 +129,7 @@ test("the whole interface can be driven from the title into play, menus and comb
   assert.match(app.textContent, /0から4294967295/);
   submit({
     preventDefault() {},
-    target: { w: { value: "9" }, p: { value: "5" } },
+    target: { w: { value: "8" }, p: { value: "5" } },
   });
   for (let i = 0; i < 600 && !app.querySelector(".field"); i++)
     await settle(50);
@@ -137,7 +137,7 @@ test("the whole interface can be driven from the title into play, menus and comb
     app.querySelector(".field"),
     "generation without a Worker finished",
   );
-  assert.equal(location.hash, "#v=1&w=9&p=5");
+  assert.equal(location.hash, "#v=1&w=8&p=5");
   assert.match(app.textContent, /手立て/);
   const seen = new Set();
   let n = 7;

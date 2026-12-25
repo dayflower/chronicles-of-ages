@@ -118,6 +118,8 @@ const person = (id: string, extra: Partial<Person> = {}) => ({
   kind: "person" as const,
   name: id,
   tags: ["will"],
+  gender: "none" as const,
+  ties: [],
   skills: [],
   caps: [],
   values: [],

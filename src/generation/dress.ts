@@ -46,7 +46,7 @@ export function nameWorld(b: Builder) {
     );
   for (const p of all("person")) {
     const e = asPerson(S, p);
-    put(p, namer.person(dialect(p), e.tags));
+    put(p, namer.person(dialect(p), e.tags, e.gender));
     const post = ofKind(S, "source").find(
       (x) => one(S, "controlledBy", x) === p,
     );

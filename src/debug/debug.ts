@@ -267,10 +267,11 @@ function render() {
     ],
     人物: () =>
       table(
-        ["人物", "効用と気質", "価値", "次に採る行動"],
+        ["人物", "性別と縁", "効用と気質", "価値", "次に採る行動"],
         x.people.map((p) => ({
           cells: [
             p.id,
+            { gender: p.gender, ties: p.ties },
             { utility: p.utility, drives: p.drives },
             p.values.map((v) => h("div", { id: v.id }, linked(v))),
             p.next ?? "なし",

@@ -11,7 +11,6 @@ import {
   asRoute,
   ent,
   feels,
-  from,
   has,
   ofKind,
   one,
@@ -27,12 +26,14 @@ import {
   capText,
   endingText,
   frameOf,
+  genderWord,
   goalText,
   infoText,
   infoTopic,
   leafText,
   nameOf,
   sentence,
+  tieText,
   valueReason,
   withRole,
 } from "../language/describe.ts";
@@ -194,9 +195,10 @@ function fieldModel(ses: Session, def: Definition, events: Situation[]) {
             ? n(placeOf(S, p))
             : null,
         feeling: feelWord(feels(S, p, hero)),
-        ties: from(S, "kin", p)
-          .filter((r) => r.to === hero || seen.has(r.to))
-          .map((r) => `${n(r.to)}の身内`),
+        gender: genderWord(S, p),
+        ties: [...new Set(asPerson(S, p).ties.map((t) => t.to))]
+          .filter((q) => q === hero || seen.has(q))
+          .map((q) => tieText(S, p, q, q === hero ? "あなた" : n(q))),
         office: to(S, "heldBy", p)
           .filter((r) => seen.has(r.from))
           .map((r) => n(r.from)),
@@ -217,7 +219,7 @@ function fieldModel(ses: Session, def: Definition, events: Situation[]) {
         v,
         v.kind === "relic" || v.kind === "office" ? hero : null,
       ),
-      why: valueReason(S, v, n(hero)),
+      why: valueReason(S, v, hero),
     })),
     chronicle: chronicle(ses, def),
     endings: endingViews(ses, def, here, seen),
@@ -488,7 +490,7 @@ const lostText = (S: State, l: Impossibility) =>
 function goalReason(S: State, g: Goal) {
   const h = nameOf(S, g.holder),
     r = g.reasons[0];
-  const base = valueReason(S, g, h);
+  const base = valueReason(S, g, g.holder);
   if (base) return base.replace(/。$/, "");
   if (!r) return `${h}がそれを望んでいる`;
   const lines: Partial<Record<ReasonType, string>> = {
@@ -545,7 +547,7 @@ function introText(ses: Session, def: Definition) {
       state = T ? (states[T.kind] ?? "") : "";
     lines.push(
       state,
-      valueReason(S, v, H.name) ? `${valueReason(S, v, H.name)}。` : "",
+      valueReason(S, v, hero) ? `${valueReason(S, v, hero)}。` : "",
       `${goalText(S, def, v, null)}手立てを、探さなければならない。`,
     );
   }
