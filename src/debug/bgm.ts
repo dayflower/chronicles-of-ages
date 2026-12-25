@@ -1,10 +1,11 @@
-// Listening room for the background music. Reads only the seed in the URL and never touches saves.
+// Listening room for the background music and the cues. Reads only the seed in the URL and never touches saves.
 import { parseSeed } from "../core/rng.ts";
 import { GENERATOR_VERSION } from "../core/version.ts";
 import { MEDIA } from "../data/semantics.ts";
 import { AmbiencePlayer } from "../presentation/ambience.ts";
-import { type CueName, cue, setVoice, unlock } from "../presentation/audio.ts";
+import { cue, setCueWorld, unlock } from "../presentation/audio.ts";
 import { Bgm } from "../presentation/bgm.ts";
+import type { CueName } from "../presentation/cues.ts";
 import { h } from "../presentation/dom.ts";
 import {
   compose,
@@ -31,16 +32,27 @@ const PART_NAMES: Record<Part, string> = {
   bass: "ベース",
   drum: "ドラム",
 };
-const CUES: [CueName, string][] = [
-  ["tap", "タップ"],
-  ["move", "移動"],
-  ["change", "変化"],
-  ["play", "カード"],
-  ["hurt", "被弾"],
-  ["win", "勝利"],
-  ["lose", "敗北"],
-  ["error", "エラー"],
-];
+const CUES: Record<CueName, string> = {
+  tap: "タップ",
+  move: "移動",
+  change: "変化",
+  error: "エラー",
+  deal: "手札配り",
+  card: "カード使用",
+  draw: "ドロー",
+  hit: "攻撃",
+  hurt: "被弾",
+  parry: "受け止め",
+  block: "防御",
+  heal: "回復",
+  energy: "気力",
+  bless: "強化",
+  curse: "弱体",
+  burn: "継続ダメージ",
+  drain: "代償",
+  win: "勝利",
+  lose: "敗北",
+};
 
 const app = document.getElementById("app") as HTMLElement;
 const levels: Record<Part, number> = {
@@ -105,7 +117,7 @@ async function load(next: number) {
     if (result.ok) {
       def = result.definition;
       status = "";
-      setVoice(def.audio);
+      setCueWorld(heard(def));
       applyTheme(def.visual);
       if (playing) begin();
     } else status = "このシードの世界は生成できなかった。前の世界のまま。";
@@ -168,7 +180,7 @@ function render() {
     h(
       "main",
       { class: "listen" },
-      h("h1", {}, "BGM 試聴室"),
+      h("h1", {}, "BGM と効果音の試聴室"),
       h(
         "section",
         {},
@@ -211,6 +223,7 @@ function render() {
             {
               onchange: (e: Event) => {
                 medium = (e.currentTarget as HTMLSelectElement).value;
+                if (def) setCueWorld(heard(def));
                 if (playing) begin();
                 render();
               },
@@ -282,11 +295,11 @@ function render() {
       h(
         "section",
         {},
-        h("h2", {}, "効果音を重ねる"),
+        h("h2", {}, "効果音"),
         h(
           "div",
           { class: "picks" },
-          CUES.map(([name, label]) =>
+          (Object.entries(CUES) as [CueName, string][]).map(([name, label]) =>
             h(
               "button",
               {

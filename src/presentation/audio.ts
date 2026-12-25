@@ -1,20 +1,130 @@
-// World-specific tones. The context starts only after a user gesture.
-import type { Voice } from "../types.ts";
+// Plays the cues of a world. The context starts only after a user gesture.
+import { type Rng, stream } from "../core/rng.ts";
+import {
+  type Cue,
+  type CueName,
+  type CueWorld,
+  design,
+  type Kit,
+  kitOf,
+  type Layer,
+  vary,
+} from "./cues.ts";
 import { startMusic } from "./music.ts";
 
+// Plays layers on any audio context, including an offline one.
+export class CuePlayer {
+  readonly kit: Kit;
+  private ctx: BaseAudioContext;
+  private out: GainNode;
+  private room: ConvolverNode;
+  private hiss: AudioBuffer;
+  private chance: Rng;
+
+  constructor(ctx: BaseAudioContext, target: AudioNode, world: CueWorld) {
+    this.ctx = ctx;
+    this.kit = kitOf(world);
+    this.chance = stream(world.version, world.worldSeed, "cue", "vary");
+    this.out = ctx.createGain();
+    this.out.connect(target);
+    this.hiss = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const r = stream(world.version, world.worldSeed, "cue", "hiss"),
+      data = this.hiss.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = r.next() * 2 - 1;
+    // The room: a tail of fading noise, dense enough that no single echo stands out.
+    const [length, wet] = this.kit.material.room,
+      size = Math.ceil(length * ctx.sampleRate),
+      tail = ctx.createBuffer(1, size, ctx.sampleRate),
+      fade = tail.getChannelData(0),
+      dull = ctx.createBiquadFilter(),
+      send = ctx.createGain();
+    for (let i = 0; i < size; i++)
+      fade[i] = (r.next() * 2 - 1) * (1 - i / size) * 0.003 ** (i / size);
+    this.room = ctx.createConvolver();
+    this.room.buffer = tail;
+    dull.type = "lowpass";
+    dull.frequency.value = 3200;
+    send.gain.value = wet;
+    this.out.connect(send).connect(dull).connect(this.room).connect(target);
+  }
+
+  // Lets go of the output. The player cannot be used afterwards.
+  end() {
+    this.out.disconnect();
+    this.room.disconnect();
+  }
+
+  play(name: CueName, at: number, weight?: number) {
+    for (const l of vary(design(this.kit, name, weight), this.chance))
+      this.layer(l, at + l.at);
+  }
+
+  private layer(l: Layer, t: number) {
+    const { ctx } = this,
+      g = ctx.createGain(),
+      stop = t + l.attack + l.life,
+      hz = (n: number) => Math.min(n, ctx.sampleRate * 0.45);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(l.gain, t + l.attack);
+    g.gain.exponentialRampToValueAtTime(l.gain / 1000, stop);
+    g.connect(this.out);
+    if (l.kind === "noise") {
+      const source = ctx.createBufferSource(),
+        band = ctx.createBiquadFilter();
+      source.buffer = this.hiss;
+      source.loop = true;
+      band.type = "bandpass";
+      band.Q.value = l.q;
+      band.frequency.setValueAtTime(hz(l.hz), t);
+      band.frequency.exponentialRampToValueAtTime(hz(l.to), stop);
+      source.connect(band).connect(g);
+      source.start(t, this.chance.next() * 0.9);
+      source.stop(stop);
+      return;
+    }
+    const o = ctx.createOscillator();
+    o.type = l.wave;
+    o.frequency.setValueAtTime(hz(l.from), t);
+    o.frequency.exponentialRampToValueAtTime(hz(l.hz), t + l.slide);
+    const [ratio, index] = l.fm;
+    if (index) {
+      const mod = ctx.createOscillator(),
+        depth = ctx.createGain(),
+        swing = l.hz * ratio * index;
+      mod.frequency.value = hz(l.hz * ratio);
+      depth.gain.setValueAtTime(swing, t);
+      depth.gain.exponentialRampToValueAtTime(swing / 100, stop);
+      mod.connect(depth).connect(o.frequency);
+      mod.start(t);
+      mod.stop(stop);
+    }
+    o.connect(g);
+    o.start(t);
+    o.stop(stop);
+  }
+}
+
 let ctx: AudioContext | null = null,
-  voice: Voice | null = null,
+  master: GainNode | null = null,
+  world: CueWorld | null = null,
+  player: CuePlayer | null = null,
   volume = 1;
-export const setVoice = (a: Voice) => {
-  voice = a;
+export const setCueWorld = (w: CueWorld) => {
+  world = w;
+  player?.end();
+  player = null;
 };
 export const setCueVolume = (v: number) => {
   volume = v;
+  if (master) master.gain.value = v;
 };
 export function unlock() {
   if (!ctx && "AudioContext" in globalThis) {
     try {
       ctx = new AudioContext();
+      master = ctx.createGain();
+      master.gain.value = volume;
+      master.connect(ctx.createDynamicsCompressor()).connect(ctx.destination);
       startMusic(ctx);
     } catch {
       ctx = null;
@@ -22,54 +132,9 @@ export function unlock() {
   }
   ctx?.resume?.().catch(() => {});
 }
-type Tone = [step: number, delay: number, length: number, shift?: number];
-export type CueName =
-  "tap" | "move" | "change" | "play" | "hurt" | "win" | "lose" | "error";
-const CUES: Record<CueName, Tone[]> = {
-  tap: [[0, 0, 0.5]],
-  move: [
-    [0, 0, 0.8],
-    [2, 0.09, 0.8],
-  ],
-  change: [
-    [0, 0, 1],
-    [2, 0.1, 1],
-    [4, 0.2, 1.4],
-  ],
-  play: [[3, 0, 0.6]],
-  hurt: [[0, 0, 0.9, -12]],
-  win: [
-    [0, 0, 1],
-    [2, 0.12, 1],
-    [3, 0.24, 1],
-    [4, 0.36, 2],
-  ],
-  lose: [
-    [2, 0, 1, -12],
-    [0, 0.2, 1.8, -12],
-  ],
-  error: [[1, 0, 0.4, -12]],
-};
-export function cue(name: CueName) {
-  if (!ctx || !voice || !volume) return;
-  for (const [step, delay, length, shift = 0] of CUES[name]) {
-    const o = ctx.createOscillator(),
-      g = ctx.createGain(),
-      t = ctx.currentTime + delay;
-    o.type = voice.wave;
-    o.frequency.value =
-      voice.root * 2 ** ((voice.scale[step] + shift + 12) / 12);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(
-      volume * (["square", "sawtooth"].includes(voice.wave) ? 0.15 : 0.21),
-      t + voice.attack,
-    );
-    g.gain.exponentialRampToValueAtTime(
-      0.0001,
-      t + voice.attack + voice.release * length,
-    );
-    o.connect(g).connect(ctx.destination);
-    o.start(t);
-    o.stop(t + voice.attack + voice.release * length + 0.05);
-  }
+export function playCues(cues: Cue[]) {
+  if (!ctx || !master || !world || !volume) return;
+  player ??= new CuePlayer(ctx, master, world);
+  for (const c of cues) player.play(c.name, ctx.currentTime + c.at, c.weight);
 }
+export const cue = (name: CueName) => playCues([{ name, at: 0, weight: 0.5 }]);

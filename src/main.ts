@@ -16,7 +16,8 @@ import {
   writeSlot,
 } from "./persistence/storage.ts";
 import { paintTerrain } from "./presentation/art.ts";
-import { cue, setVoice, unlock } from "./presentation/audio.ts";
+import { cue, playCues, setCueWorld, unlock } from "./presentation/audio.ts";
+import { cuesOf } from "./presentation/cues.ts";
 import { h } from "./presentation/dom.ts";
 import { hosted, saveFile } from "./presentation/host.ts";
 import { playMusic, sceneOf } from "./presentation/music.ts";
@@ -160,7 +161,7 @@ function enter() {
   closing = null;
   Object.assign(ui, { tab: "goal", side: false, sheet: true, trade: null });
   applyTheme(def.visual);
-  setVoice(def.audio);
+  setCueWorld(def);
   if (!hosted())
     try {
       history.replaceState(
@@ -213,21 +214,7 @@ function send(cmd: Command) {
   ses = r.session;
   ui.trade = null;
   if (cmd.type === "move") ui.sheet = true;
-  cue(
-    cmd.type === "move"
-      ? "move"
-      : ses.battle?.outcome === "won" && !before.battle?.outcome
-        ? "win"
-        : ses.battle?.outcome === "lost" && !before.battle?.outcome
-          ? "lose"
-          : cmd.type === "play"
-            ? "play"
-            : ses.battle && ses.battle.hero.hp < (before.battle?.hero.hp ?? 0)
-              ? "hurt"
-              : r.changes.length
-                ? "change"
-                : "tap",
-  );
+  playCues(cuesOf(def, before, ses, cmd, r.changes.length > 0));
   if (
     SAVE_AFTER.includes(cmd.type) ||
     (ses.pending?.type === "prepare" && !ses.battle)
