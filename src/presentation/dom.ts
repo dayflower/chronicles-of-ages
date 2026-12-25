@@ -15,6 +15,7 @@ const SVG = new Set([
   "svg",
   "path",
   "circle",
+  "clipPath",
   "g",
   "line",
   "text",

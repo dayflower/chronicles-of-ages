@@ -3,7 +3,7 @@
 import { evaluate, rel } from "../core/expr.ts";
 import { stream } from "../core/rng.ts";
 import { one, prop, to } from "../core/state.ts";
-import { SAPIENTS } from "../data/semantics.ts";
+import { BEAST_MOVES, SAPIENTS, SPECIAL_MOVES } from "../data/semantics.ts";
 import type {
   Creature,
   Definition,
@@ -20,6 +20,7 @@ export function makeEnemy(def: Definition, S: State, id: string): Enemy {
     r = stream(def.version, def.worldSeed, def.candidate, "enemy", id);
   const { scale, statuses } = def;
   const person = e.kind === "person" ? e : null;
+  const moves = (e.kind === "creature" && SPECIAL_MOVES[e.noun]) || BEAST_MOVES;
   const might =
     e.kind === "person"
       ? 0.75 +
@@ -96,7 +97,7 @@ export function makeEnemy(def: Definition, S: State, id: string): Enemy {
     provenance.push(
       person
         ? (SAPIENTS.find((s) => s.id === person.sapient) as Sapient).body[i % 2]
-        : ["牙", "突進", "咆哮", "爪"][i % 4],
+        : moves[i % moves.length],
     );
   }
   // Gear and station strengthen particular moves, and those moves fail when the support is gone.

@@ -67,10 +67,10 @@ export const NEEDS: Record<string, Need> = {
     mod: ["調律", "音合わせ"],
     tags: ["sound", "metal"],
   },
-  sap: {
-    word: "樹液",
-    lack: "枯れ",
-    mod: ["樹液", "露"],
+  brine: {
+    word: "潮水",
+    lack: "鱗の乾き",
+    mod: ["潮水", "潮"],
     tags: ["life", "water"],
   },
 };
@@ -101,7 +101,7 @@ export const MEDIA: Medium[] = [
     places: ["入り江", "岩礁", "砂州", "小島"],
     routes: ["航路", "浅瀬道"],
     spans: ["浮橋", "渡し場"],
-    beasts: ["大鰻", "潮喰い"],
+    beasts: ["海竜", "潮喰い"],
     terrain: "wave",
     look: {
       form: "isle",
@@ -137,7 +137,7 @@ export const MEDIA: Medium[] = [
     places: ["砂丘", "岩陰", "涸れ谷", "泉地"],
     routes: ["隊商路", "砂道"],
     spans: ["石橋", "砂除け道"],
-    beasts: ["砂蟲", "塩蠍"],
+    beasts: ["砂蟲", "塩獅子"],
     terrain: "dune",
     look: {
       form: "land",
@@ -155,7 +155,7 @@ export const MEDIA: Medium[] = [
     places: ["樹洞", "林床", "苔原", "根の広間"],
     routes: ["獣道", "枝道"],
     spans: ["蔓橋", "枝渡し"],
-    beasts: ["角獣", "蔦蜘蛛"],
+    beasts: ["角竜", "蔦木菟"],
     terrain: "leaf",
     look: {
       form: "land",
@@ -191,7 +191,7 @@ export const MEDIA: Medium[] = [
     places: ["小惑星", "漂流船", "環礁台", "停泊環"],
     routes: ["航宙路", "牽引路"],
     spans: ["連絡橋", "接舷路"],
-    beasts: ["虚空鯨", "船喰い"],
+    beasts: ["虚空竜", "船喰い"],
     terrain: "star",
     look: {
       form: "isle",
@@ -209,7 +209,7 @@ export const MEDIA: Medium[] = [
     places: ["泥沼", "葦原", "浮き草地", "霧の淵"],
     routes: ["畦道", "水路"],
     spans: ["板橋", "杭の道"],
-    beasts: ["泥蛙", "霧鷺"],
+    beasts: ["鬼火", "霧鷺"],
     terrain: "reed",
     look: {
       form: "land",
@@ -227,7 +227,7 @@ export const MEDIA: Medium[] = [
     places: ["書架の谷", "目録室", "写本の間", "紙塚"],
     routes: ["回廊", "梯子道"],
     spans: ["渡り廊下", "跳ね梯子"],
-    beasts: ["紙魚の王", "墨犬"],
+    beasts: ["書庫の木菟", "墨犬"],
     terrain: "grid",
     look: {
       form: "block",
@@ -245,7 +245,7 @@ export const MEDIA: Medium[] = [
     places: ["背びれの丘", "鱗の野", "毛深い谷", "肩の台地"],
     routes: ["鱗道", "毛分け道"],
     spans: ["腱の橋", "骨組みの道"],
-    beasts: ["大蚤", "寄生蔓"],
+    beasts: ["背啄み", "寄生蔓"],
     terrain: "scale",
     look: {
       form: "land",
@@ -293,6 +293,11 @@ export const MEDIA: Medium[] = [
   },
 ];
 // How machinery and craft work in a world. need: tags of substance it can consume.
+// Names of a creature's moves, in pattern order. Those without a body need their own.
+export const BEAST_MOVES = ["牙", "突進", "咆哮", "爪"];
+export const SPECIAL_MOVES: Record<string, string[]> = {
+  鬼火: ["燐光", "火の粉", "明滅", "熱風"],
+};
 export const PRINCIPLES: Principle[] = [
   {
     id: "burn",
@@ -506,13 +511,13 @@ export const SAPIENTS: Sapient[] = [
     guard: "影に沈む",
   },
   {
-    id: "plantfolk",
-    word: "樹人",
+    id: "merfolk",
+    word: "人魚",
     genders: { male: 30, female: 30, none: 40 },
     tags: ["life", "water"],
-    needs: ["sap", "light"],
-    body: ["枝の鞭", "根の一撃"],
-    guard: "樹皮を固める",
+    needs: ["brine", "light"],
+    body: ["尾の一撃", "渦潮"],
+    guard: "水の幕を張る",
   },
   {
     id: "beastfolk",

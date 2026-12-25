@@ -508,10 +508,16 @@ progress {
 .relations .label {
   pointer-events: none;
 }
+.portrait .card-face {
+  fill: oklch(var(--card-l) 0.045 var(--hue));
+}
+.portrait.shade .card-face {
+  fill: oklch(var(--shade-card-l) 0.035 var(--hue));
+}
 .relations .ring {
-  fill: var(--bg);
-  stroke: var(--dim);
-  stroke-width: 2;
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1;
 }
 .relations .hero .ring {
   stroke: var(--accent);
@@ -674,6 +680,17 @@ progress {
 }
 button.card:disabled {
   background: var(--panel);
+}
+
+/* Silhouettes. Soft colours tell people apart; shades sink into their card instead of standing out. */
+.figure {
+  fill: oklch(var(--figure-l) 0.06 var(--hue));
+}
+.figure.shade {
+  fill: oklch(0.5 0.03 var(--hue));
+}
+.portrait .figure.shade {
+  fill: oklch(var(--shade-l) 0.03 var(--hue));
 }
 
 /* Battle */

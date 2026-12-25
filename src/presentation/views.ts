@@ -13,8 +13,9 @@ import type {
   MapModel,
 } from "../simulation/project.ts";
 import type { Failure, MeansType, Offer } from "../types.ts";
-import { figure, icon, meteor, routeBend, starChart } from "./art.ts";
+import { icon, meteor, routeBend, starChart } from "./art.ts";
 import { type Attrs, type Children, h } from "./dom.ts";
+import { figure } from "./figure.ts";
 
 export type TabName = "goal" | "deck" | "items" | "people" | "log";
 export interface UiState {
@@ -1041,7 +1042,8 @@ export function battleView(vm: BattleModel, on: Handlers) {
     h(
       "div",
       { class: `fighter ${cls}` },
-      figure(vm.seeds.w, f.sapient, f.name),
+      // The two face each other.
+      figure(vm.seeds.w, f.look, f.name, cls === "hero" ? "right" : "left"),
       h("strong", {}, f.name),
       h(
         "div",

@@ -49,6 +49,7 @@ import type {
   EffectOp,
   EntityKind,
   Expr,
+  Gender,
   Goal,
   Impossibility,
   ReasonType,
@@ -133,7 +134,7 @@ function fieldModel(ses: Session, def: Definition, events: Situation[]) {
       name: H.name,
       role: H.roleWord,
       body: bodyWord(def, H.sapient),
-      sapient: H.sapient,
+      look: lookOf(S, hero),
       gender: genderWord(S, hero),
       ties: [...new Set(H.ties.map((t) => t.to))]
         .filter((q) => seen.has(q))
@@ -192,7 +193,7 @@ function fieldModel(ses: Session, def: Definition, events: Situation[]) {
         name: n(p),
         role: asPerson(S, p).roleWord,
         body: bodyWord(def, asPerson(S, p).sapient),
-        sapient: asPerson(S, p).sapient,
+        look: lookOf(S, p),
         alive: alive(S, p),
         place:
           ses.visited.includes(placeOf(S, p) ?? "") ||
@@ -242,6 +243,22 @@ const head = (ses: Session, def: Definition) => ({
   seeds: { v: def.version, w: def.worldSeed, p: ses.playSeed },
   stats: ses.stats,
 });
+// What an onlooker can tell at a glance, for drawing people and creatures.
+export interface Look {
+  id: string;
+  sapient: string | null;
+  gender: Gender | null;
+  noun: string | null; // creatures only
+}
+function lookOf(S: State, id: string): Look {
+  const e = ent(S, id);
+  return {
+    id,
+    sapient: e?.sapient ?? null,
+    gender: e?.kind === "person" ? e.gender : null,
+    noun: e?.kind === "creature" ? e.noun : null,
+  };
+}
 const bodyWord = (def: Definition, id: string) =>
   (def.frame.sapients.find((s) => s.id === id) as Sapient).word;
 const feelWord = (v: number) =>
@@ -756,14 +773,14 @@ function battleView(ses: Session, def: Definition, b: Battle) {
     hero: {
       ...b.hero,
       name: nameOf(S, def.hero),
-      sapient: asPerson(S, def.hero).sapient,
+      look: lookOf(S, def.hero),
       energyMax: def.scale.energy,
       marks: marks("hero"),
     },
     foe: {
       ...b.foe,
       name: b.enemy.name,
-      sapient: ent(S, b.enemy.id)?.sapient ?? null,
+      look: lookOf(S, b.enemy.id),
       marks: marks("foe"),
       weakened: b.enemy.weakened || b.enemy.ailing,
     },

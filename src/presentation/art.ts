@@ -1,9 +1,9 @@
-// Figures, effect icons and terrain. Cosmetic randomness uses its own derived stream.
+// Effect icons, the star chart and terrain. Cosmetic randomness uses its own derived stream.
 
 import { stream } from "../core/rng.ts";
 import type { MapModel } from "../simulation/project.ts";
 import type { Point, Visual } from "../types.ts";
-import { type Children, h } from "./dom.ts";
+import { h } from "./dom.ts";
 import { css, palette } from "./theme.ts";
 import type { MapFrame } from "./views.ts";
 
@@ -33,91 +33,6 @@ export const icon = (op: string) =>
     },
     h("path", { d: ICONS[op] ?? ICONS.status }),
   );
-
-export function figure(seed: number, sapient: string | null, name: string) {
-  const r = stream("figure", seed, name),
-    s = {
-      stroke: "var(--ink)",
-      "stroke-width": 2.5,
-      fill: "var(--raise)",
-      "stroke-linejoin": "round",
-    },
-    a = { ...s, fill: "var(--accent)" };
-  const wide = 22 + r.int(12),
-    parts: Children[] = [];
-  if (!sapient || sapient === "blade" || sapient === "spirit") {
-    // abstract body
-    const n = 5 + r.int(5),
-      pts = Array.from({ length: n * 2 }, (_, i) => {
-        const t = (i / (n * 2)) * Math.PI * 2,
-          q = i % 2 ? 24 + r.next() * 14 : 40 + r.next() * 14;
-        return `${60 + Math.cos(t) * q},${85 + Math.sin(t) * q * 1.15}`;
-      });
-    parts.push(
-      sapient === "blade"
-        ? h("polygon", { ...s, points: "60,10 72,96 60,112 48,96" })
-        : h("polygon", { ...s, points: pts.join(" ") }),
-      sapient === "blade"
-        ? h("path", { ...a, d: "M36 112h48v8H36zM55 120h10v28H55z" })
-        : h("circle", { ...a, cx: 60, cy: 80, r: 8 + r.int(6) }),
-      !sapient &&
-        h("path", {
-          ...s,
-          d: "M44 70l10 5M76 70l-10 5M48 102q12 10 24 0",
-          fill: "none",
-        }),
-    );
-  } else {
-    parts.push(
-      h("path", {
-        ...s,
-        d: `M${60 - wide} 150q${wide * 0.2}-82 ${wide}-86q${wide * 0.8} 4 ${wide} 86z`,
-      }),
-      h("path", {
-        ...a,
-        d: `M${60 - wide * 0.5} 78l${wide * 0.5} ${22 + r.int(20)} ${wide * 0.5}-${20}z`,
-      }),
-    );
-    parts.push(
-      sapient === "construct"
-        ? h("rect", { ...s, x: 42, y: 24, width: 36, height: 34, rx: 5 })
-        : h("circle", { ...s, cx: 60, cy: 42, r: 19 }),
-    );
-    if (sapient === "beastfolk")
-      parts.push(h("path", { ...s, d: "M44 32l-4-18 16 9M76 32l4-18-16 9" }));
-    if (sapient === "plantfolk")
-      parts.push(
-        h("path", {
-          ...a,
-          d: "M60 24q-18-4-16-18 14 0 16 18 2-18 16-18 2 14-16 18z",
-        }),
-      );
-    if (sapient === "shade")
-      parts.push(
-        h("path", {
-          ...s,
-          fill: "var(--ink)",
-          d: "M40 44q0-28 20-28t20 28q-20-14-40 0z",
-        }),
-      );
-    if (sapient === "human")
-      parts.push(
-        h("path", {
-          ...a,
-          d: [
-            `M41 40q2-22 19-20 19-1 19 20-12-10-38 0z`,
-            `M38 40h44q-4-20-22-20t-22 20z`,
-          ][r.int(2)],
-        }),
-      );
-    parts.push(h("path", { ...s, d: "M53 44v3M67 44v3" }));
-  }
-  return h(
-    "svg",
-    { viewBox: "0 0 120 160", role: "img", "aria-label": `${name}の姿` },
-    parts,
-  );
-}
 
 // Star chart behind the title: a sun, its planets on their orbits, and constellations.
 // The seed only picks the picture; the chart says nothing about the world of that seed.

@@ -83,6 +83,13 @@ export function applyTheme(v: Visual) {
     "--pattern",
     `url("data:image/svg+xml,${`<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${w}' fill='none' stroke='`.replace(/</g, "%3C").replace(/>/g, "%3E")}${c}${`' stroke-opacity='.13'>${shapes}</svg>`.replace(/</g, "%3C").replace(/>/g, "%3E")}")`,
   );
+  // Lightness of portraits: card and silhouette, then the same for the sunken look of shades.
+  for (const [k, l] of Object.entries(
+    v.light
+      ? { card: 0.86, figure: 0.56, "shade-card": 0.7, shade: 0.5 }
+      : { card: 0.34, figure: 0.7, "shade-card": 0.42, shade: 0.24 },
+  ))
+    root.setProperty(`--${k}-l`, String(l));
   document.documentElement.style.colorScheme = v.light ? "light" : "dark";
 }
 export function clearTheme() {

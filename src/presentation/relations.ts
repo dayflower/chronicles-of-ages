@@ -1,14 +1,21 @@
 // Relationship chart: the hero in the middle, everyone met so far around, and the ties between them.
 
 import type { BondModel, FieldModel } from "../simulation/project.ts";
-import { figure } from "./art.ts";
 import { h } from "./dom.ts";
+import { figure, toneOf } from "./figure.ts";
 
 interface Point {
   x: number;
   y: number;
 }
-const NODE = 24; // radius of a portrait
+const CARD = { w: 48, h: 56 }; // portrait of a person
+const FRAME = {
+  x: -CARD.w / 2,
+  y: -CARD.h / 2,
+  width: CARD.w,
+  height: CARD.h,
+  rx: 8,
+};
 
 // Orders people around the circle so that ties are short and seldom cross. Swaps pairs until nothing improves.
 export function arrange(ids: string[], ties: [string, string][]): string[] {
@@ -70,8 +77,11 @@ function middle(a: Point, b: Point): Point {
 // `half` is half the width of the name under the person the arrow points at.
 function arrowHead(a: Point, c: Point, b: Point, half: number) {
   const covered = (p: Point) =>
-    Math.hypot(p.x - b.x, p.y - b.y) < NODE + 8 ||
-    (Math.abs(p.x - b.x) < half + 8 && p.y > b.y && p.y < b.y + NODE + 28);
+    (Math.abs(p.x - b.x) < CARD.w / 2 + 8 &&
+      Math.abs(p.y - b.y) < CARD.h / 2 + 8) ||
+    (Math.abs(p.x - b.x) < half + 8 &&
+      p.y > b.y &&
+      p.y < b.y + CARD.h / 2 + 28);
   let t = 1;
   while (t > 0.5 && covered(along(a, c, b, t))) t -= 0.01;
   const p = along(a, c, b, t),
@@ -88,10 +98,10 @@ const tieLabel = (b: BondModel) => `${b.label}${b.strained ? "・不仲" : ""}`;
 
 export function relationChart(vm: FieldModel, width: number) {
   const { hero } = vm,
-    height = width < 480 ? 460 : 480,
+    height = width < 480 ? 490 : 510,
     centre = { x: width / 2, y: height / 2 - 8 };
   const rx = width / 2 - 52,
-    ry = height / 2 - 52;
+    ry = height / 2 - 60;
   const order = arrange(
     vm.people.map((p) => p.id),
     vm.bonds
@@ -169,7 +179,7 @@ export function relationChart(vm: FieldModel, width: number) {
     {
       id: hero.id,
       name: hero.name,
-      sapient: hero.sapient,
+      look: hero.look,
       alive: true,
       title: `${hero.role}の${hero.name}（あなた）`,
       facts: [hero.body, hero.gender, ...hero.ties],
@@ -178,7 +188,7 @@ export function relationChart(vm: FieldModel, width: number) {
     ...vm.people.map((p) => ({
       id: p.id,
       name: p.name,
-      sapient: p.sapient,
+      look: p.look,
       alive: p.alive,
       title: `${p.role}の${p.name}`,
       facts: [p.body, p.gender, ...p.office, ...p.ties],
@@ -190,12 +200,16 @@ export function relationChart(vm: FieldModel, width: number) {
   const nodes = cast.map((p) => {
     const { x, y } = at(p.id),
       half = halfName(p.id) + 2;
-    const face = figure(vm.seeds.w, p.sapient, p.name);
+    const face = figure(vm.seeds.w, p.look, p.name),
+      // Busts stand on the lower edge of the card; weapons and spirits float in the middle.
+      floats = ["blade", "spirit"].includes(p.look.sapient ?? ""),
+      size = floats ? 44 : 54,
+      tone = toneOf(p.look);
     for (const [k, v] of Object.entries({
-      x: -15,
-      y: -21,
-      width: 30,
-      height: 40,
+      x: -size / 2,
+      y: floats ? -size / 2 : CARD.h / 2 - size + 3, // busts end a little above their box
+      width: size,
+      height: size,
     }))
       face.setAttribute(k, String(v));
     const press = () => choose(chosen === p.id ? null : p.id);
@@ -214,13 +228,18 @@ export function relationChart(vm: FieldModel, width: number) {
           }
         },
       },
-      h("circle", { class: "ring", r: NODE }),
-      face,
+      h(
+        "g",
+        { class: `portrait${tone.class}`, style: tone.style },
+        h("rect", { class: "card-face", ...FRAME }),
+        h("g", { "clip-path": "url(#portrait)" }, face),
+        h("rect", { class: "ring", ...FRAME }),
+      ),
       h(
         "text",
         {
           x: Math.min(width - half, Math.max(half, x)) - x,
-          y: NODE + 15,
+          y: CARD.h / 2 + 15,
           "text-anchor": "middle",
           "font-size": 13,
         },
@@ -287,6 +306,7 @@ export function relationChart(vm: FieldModel, width: number) {
         role: "group",
         "aria-label": "相関図",
       },
+      h("clipPath", { id: "portrait" }, h("rect", FRAME)),
       feelings.map((l) => l.el),
       ties.map((l) => l.el),
       nodes.map((n) => n.el),
