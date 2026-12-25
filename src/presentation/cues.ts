@@ -1,14 +1,8 @@
 // Designs the cues of a world: what its things are made of, and which sounds a command calls for.
 // Pure: this only lists layers of sound. audio.ts plays them.
 import { type Rng, stream } from "../core/rng.ts";
-import type {
-  Battle,
-  BattleNote,
-  Command,
-  Definition,
-  Session,
-  Voice,
-} from "../types.ts";
+import { type BattleEvent, battleNews } from "../simulation/project.ts";
+import type { Battle, Command, Definition, Session, Voice } from "../types.ts";
 import { compose, type Score } from "./score.ts";
 
 export const CUE_NAMES = [
@@ -625,67 +619,93 @@ export function vary(layers: Layer[], r: Rng): Layer[] {
   );
 }
 
-// The log keeps only its last lines, so once it is full the new ones are found by lining it up with the old one.
-function news(before: Battle, after: Battle): BattleNote[] {
-  const old = before.log.map((n) => JSON.stringify(n)),
-    now = after.log.map((n) => JSON.stringify(n));
-  let fresh = now.length - old.length;
-  while (
-    fresh < now.length &&
-    now
-      .slice(0, now.length - fresh)
-      .some((n, i) => n !== old[old.length - (now.length - fresh) + i])
-  )
-    fresh++;
-  return after.log.slice(after.log.length - fresh);
+// One step of what a battle command did. Its cues and its picture share the moment.
+export interface Beat {
+  at: number; // seconds from the command
+  cues: Omit<Cue, "at">[];
+  event: BattleEvent | null;
 }
-const GAP = 0.13, // seconds between the effects of one command
-  MOST = 8;
-function fight(
+export interface Scene {
+  beats: Beat[];
+  // When the new state may be drawn. Until then the old one stays, so that nothing is given away early.
+  turn: number;
+  call: { at: number; text: string } | null; // the enemy announces its move
+  fall: number | null; // when the loser goes down
+}
+const MOST = 8;
+export function sceneOf(
   def: Pick<Definition, "statuses">,
   before: Battle,
   after: Battle,
   cmd: Command,
-): Cue[] {
-  const groups: Omit<Cue, "at">[][] = [];
-  const add = (...names: CueName[]) =>
-    groups.push(names.map((name) => ({ name, weight: 0.5 })));
-  for (const n of news(before, after)) {
-    if (n.op === "damage") {
-      const hero = n.side === "foe",
-        lost = n.n ?? 0,
-        group: Omit<Cue, "at">[] = [];
-      // A third of all health in one blow is as heavy as it gets.
-      if (lost)
-        group.push({
-          name: hero ? "hurt" : "hit",
-          weight: (lost / after[hero ? "hero" : "foe"].max) * 3,
-        });
-      if (n.blocked) group.push({ name: "parry", weight: 0.5 });
-      if (group.length) groups.push(group);
-    } else if (n.op === "use") add("card");
-    else if (n.op === "status")
-      add(
-        def.statuses.find((s) => s.id === n.statusId)?.scope === "self"
-          ? "bless"
-          : "curse",
-      );
-    else if (n.op === "lose") add("drain");
-    else if (n.op !== "draw") add(n.op);
+): Scene {
+  const ending = cmd.type === "endTurn",
+    beats: Beat[] = [];
+  let t = ending ? 0.1 : 0,
+    turn = 0,
+    turned = false,
+    call: Scene["call"] = null;
+  const pass = () => {
+    turned = true;
+    turn = t + (beats.length ? 0.25 : 0.15);
+    t = turn + 0.2;
+  };
+  for (const e of battleNews(def, before, after).slice(0, MOST)) {
+    // The enemy acts first; whatever the hero does comes with the next turn.
+    if (ending && !turned && e.side === "hero" && !after.outcome) pass();
+    if (ending && !call && e.side === "foe" && e.op !== "burn") {
+      call = { at: t, text: e.label };
+      t += 0.45;
+    }
+    beats.push({ at: t, cues: soundsOf(e, after), event: e });
+    t += ending ? 0.25 : e.op === "use" ? 0.26 : 0.16;
   }
+  if (ending && !turned && !after.outcome) pass();
   // Drawing leaves no line in the log. The card itself has left the hand.
-  if (cmd.type === "play" && after.hand.length >= before.hand.length)
-    add("draw");
-  groups.splice(MOST);
-  if (after.outcome) add(after.outcome === "won" ? "win" : "lose");
-  else if (cmd.type === "endTurn") add("deal");
-  return groups.flatMap((group, i) =>
-    group.map((c) => ({
-      ...c,
-      at: i * GAP + (i && i === groups.length - 1 && after.outcome ? 0.25 : 0),
-    })),
-  );
+  if (
+    cmd.type === "play" &&
+    beats.length < MOST &&
+    after.hand.length >= before.hand.length
+  )
+    beats.push({ at: t, cues: [{ name: "draw", weight: 0.5 }], event: null });
+  let fall: number | null = null;
+  if (after.outcome) {
+    fall = t + 0.1;
+    turn = fall + 0.7;
+    beats.push({
+      at: fall,
+      cues: [{ name: after.outcome === "won" ? "win" : "lose", weight: 0.5 }],
+      event: null,
+    });
+  } else if (ending)
+    beats.push({
+      at: turn,
+      cues: [{ name: "deal", weight: 0.5 }],
+      event: null,
+    });
+  beats.sort((a, b) => a.at - b.at);
+  return { beats, turn, call, fall };
 }
+function soundsOf(e: BattleEvent, after: Battle): Beat["cues"] {
+  const one = (name: CueName) => [{ name, weight: 0.5 }];
+  if (e.op === "damage") {
+    const cues: Beat["cues"] = [];
+    // A third of all health in one blow is as heavy as it gets.
+    if (e.n)
+      cues.push({
+        name: e.target === "hero" ? "hurt" : "hit",
+        weight: (e.n / after[e.target].max) * 3,
+      });
+    if (e.blocked) cues.push(...one("parry"));
+    return cues;
+  }
+  if (e.op === "use") return one("card");
+  if (e.op === "status") return one(e.target === e.side ? "bless" : "curse");
+  if (e.op === "lose") return one("drain");
+  return e.op === "draw" ? [] : one(e.op);
+}
+export const cuesOfScene = (s: Scene): Cue[] =>
+  s.beats.flatMap((b) => b.cues.map((c) => ({ ...c, at: b.at })));
 // What a command that went through should sound like.
 export function cuesOf(
   def: Pick<Definition, "statuses">,
@@ -703,6 +723,6 @@ export function cuesOf(
     after.battle &&
     (cmd.type === "play" || cmd.type === "endTurn")
   )
-    return fight(def, before.battle, after.battle, cmd);
+    return cuesOfScene(sceneOf(def, before.battle, after.battle, cmd));
   return one(changed ? "change" : "tap");
 }

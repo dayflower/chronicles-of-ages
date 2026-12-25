@@ -9,6 +9,7 @@ import {
   design,
   kitOf,
   MATERIALS,
+  sceneOf,
   vary,
 } from "../src/presentation/cues.ts";
 import type { Battle, BattleNote, Definition } from "../src/types.ts";
@@ -154,4 +155,38 @@ test("the end of a battle comes last", () => {
   );
   assert.equal(cues.at(-1), "win");
   assert.ok(cues.length <= 9);
+});
+
+test("the enemy acts before the new turn is drawn, and the hero after it", () => {
+  const after = battle([
+    line("foe", "burn", { n: 2 }),
+    line("foe", "damage", { n: 5 }),
+    line("foe", "damage", { n: 3 }),
+    line("hero", "block", { n: 4 }),
+  ]).battle;
+  const s = sceneOf(def, battle([]).battle, after, endTurn);
+  const at = (op: string) =>
+    s.beats.filter((b) => b.event?.op === op).map((b) => b.at);
+  assert.ok(s.call && s.call.at > at("burn")[0]);
+  assert.ok(at("damage")[0] > s.call.at);
+  assert.ok(Math.max(...at("damage")) < s.turn);
+  assert.ok(at("block")[0] > s.turn);
+  assert.equal(s.fall, null);
+  assert.ok(s.turn < 2, "nobody waits long");
+});
+
+test("a card does not hold the screen unless it ends the battle", () => {
+  const scene = (outcome: Battle["outcome"]) =>
+    sceneOf(
+      def,
+      battle([]).battle,
+      battle([line("hero", "use"), line("hero", "damage", { n: 9 })], {
+        outcome,
+      }).battle,
+      play,
+    );
+  assert.equal(scene(null).turn, 0);
+  const won = scene("won"),
+    hit = won.beats.find((b) => b.event?.op === "damage");
+  assert.ok(hit && won.fall && won.fall > hit.at && won.turn > won.fall);
 });

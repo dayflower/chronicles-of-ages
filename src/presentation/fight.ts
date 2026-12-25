@@ -1,0 +1,376 @@
+// Acts out what a battle command did. The state is already decided; this only delays and decorates its display.
+import type { BattleEvent, BattleModel } from "../simulation/project.ts";
+import type { Side } from "../types.ts";
+import type { Scene } from "./cues.ts";
+import { h } from "./dom.ts";
+import { vitals } from "./views.ts";
+
+type Shown = BattleModel["battle"];
+type Vitals = Record<Side, { hp: number; max: number; block: number }>;
+export interface Staging {
+  app: HTMLElement;
+  scene: Scene;
+  from: Shown;
+  to: Shown;
+  card: string | null; // the card being played
+  draw: () => void; // draws the new state
+  skipped: () => void;
+}
+
+// Without a real page there is nothing to animate.
+export const canStage = () => typeof matchMedia === "function";
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+let timers: ReturnType<typeof setTimeout>[] = [],
+  release: (() => void) | null = null,
+  layer: HTMLElement | null = null;
+const later = (seconds: number, act: () => void) => {
+  timers.push(setTimeout(act, Math.max(0, seconds) * 1000));
+};
+// Forgets the steps still to come. What is already in the air finishes by itself.
+export function stopFight() {
+  timers.forEach(clearTimeout);
+  timers = [];
+  release?.();
+  release = null;
+}
+
+export function stageFight(s: Staging) {
+  stopFight();
+  const { app, scene, from, to } = s,
+    held = scene.turn > 0,
+    shown: Vitals = { hero: pick(from.hero), foe: pick(from.foe) };
+  const flown = s.card ? cardNode(app, s.card) : undefined,
+    box = flown?.getBoundingClientRect(),
+    aim = scene.beats.some((b) => b.event?.target === "foe") ? "foe" : "hero";
+  const act = (since: number, until: number) => {
+    for (const b of scene.beats) {
+      const e = b.event;
+      if (!e || b.at < since || b.at >= until) continue;
+      if (e.op === "damage")
+        later(b.at - since - 0.1, () => lunge(app, e.side));
+      later(b.at - since, () => {
+        apply(shown, e);
+        put(app, shown);
+        show(app, e, shown[e.target].max);
+      });
+    }
+  };
+  const settle = (since: number) => {
+    const last = scene.beats.at(-1)?.at ?? 0;
+    later(last - since + 0.05, () =>
+      put(app, { hero: pick(to.hero), foe: pick(to.foe) }),
+    );
+  };
+  if (!held) {
+    s.draw();
+    put(app, shown);
+    if (flown && box) fly(app, flown, box, aim);
+    const had = new Set(from.hand.map((c) => c.id));
+    deal(
+      app,
+      to.hand.filter((c) => !had.has(c.id)).map((c) => c.id),
+      0.2,
+    );
+    act(0, Number.POSITIVE_INFINITY);
+    settle(0);
+    return;
+  }
+
+  const turn = () => {
+    stopFight();
+    s.draw();
+    if (to.outcome) return;
+    // The hero's guard lasts until the next turn begins.
+    shown.hero.block = 0;
+    put(app, shown);
+    deal(
+      app,
+      to.hand.map((c) => c.id),
+      0,
+    );
+    act(scene.turn, Number.POSITIVE_INFINITY);
+    settle(scene.turn);
+  };
+  // Nothing on the old screen may be used any more. A click goes straight to the new one.
+  const began = performance.now();
+  const block = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (performance.now() - began < 300) return; // the second half of a double click
+    layer?.replaceChildren();
+    stopFight();
+    s.draw();
+    s.skipped();
+  };
+  addEventListener("click", block, true);
+  release = () => removeEventListener("click", block, true);
+
+  if (flown && box) {
+    fly(app, flown, box, aim);
+    flown.style.visibility = "hidden";
+  } else {
+    // The enemy drops its guard as its turn begins.
+    shown.foe.block = 0;
+    put(app, shown);
+    for (const c of app.querySelectorAll(".hand .card"))
+      move(
+        c,
+        [{}, { opacity: 0, transform: "translateY(24px)" }],
+        0.25,
+        "forwards",
+      );
+  }
+  const { call, fall } = scene;
+  if (call)
+    later(call.at, () => {
+      // The forecast has come true, and the call takes its place.
+      const forecast = app.querySelector(".intent");
+      if (forecast) move(forecast, [{}, { opacity: 0 }], 0.15, "forwards");
+      pop(app, "foe", call.text, "call", 0, 0.8);
+    });
+  if (fall !== null)
+    later(fall, () => {
+      const el = body(app, to.outcome === "won" ? "foe" : "hero");
+      if (el)
+        move(
+          el,
+          [{}, { opacity: 0, transform: "translateY(18%) scale(1, 0.8)" }],
+          0.55,
+          "forwards",
+        );
+    });
+  act(0, to.outcome ? Number.POSITIVE_INFINITY : scene.turn);
+  later(scene.turn, turn);
+}
+
+const pick = (f: Vitals[Side]) => ({ hp: f.hp, max: f.max, block: f.block });
+export function apply(shown: Vitals, e: BattleEvent) {
+  const f = shown[e.target];
+  if (e.op === "damage") f.block = Math.max(0, f.block - e.blocked);
+  if (e.op === "damage" || e.op === "burn" || e.op === "lose")
+    f.hp = Math.max(0, f.hp - e.n);
+  if (e.op === "heal") f.hp = Math.min(f.max, f.hp + e.n);
+  if (e.op === "block") f.block += e.n;
+}
+function put(app: HTMLElement, v: Vitals) {
+  for (const side of ["hero", "foe"] as const) {
+    const el = app.querySelector(`.fighter.${side}`);
+    if (!el) continue;
+    for (const bar of el.querySelectorAll<HTMLElement>(".hp > *"))
+      bar.style.width = `${(v[side].hp / v[side].max) * 100}%`;
+    const text = el.querySelector(".vitals");
+    if (text) text.textContent = vitals(v[side]);
+  }
+}
+
+const body = (app: HTMLElement, side: Side) =>
+  app.querySelector(`.fighter.${side} > svg`);
+const cardNode = (app: HTMLElement, id: string) =>
+  [...app.querySelectorAll<HTMLElement>(".hand .card")].find(
+    (c) => c.dataset.card === id,
+  );
+// Movement is left out for people who asked for less of it; fading stays.
+function move(
+  el: Element,
+  frames: Keyframe[],
+  seconds: number,
+  fill: FillMode = "none",
+  delay = 0,
+) {
+  return el.animate(
+    calm() ? frames.map(({ transform: _, ...rest }) => rest) : frames,
+    {
+      duration: seconds * 1000,
+      delay: delay * 1000,
+      fill,
+      easing: "ease-out",
+    },
+  );
+}
+function lunge(app: HTMLElement, side: Side) {
+  const el = body(app, side),
+    way = side === "hero" ? 1 : -1;
+  if (el)
+    move(
+      el,
+      [
+        { transform: "none" },
+        { transform: `translateX(${way * 28}%)`, offset: 0.35 },
+        { transform: "none" },
+      ],
+      0.34,
+    );
+}
+function recoil(app: HTMLElement, side: Side, weight: number) {
+  const el = body(app, side),
+    far = (side === "hero" ? -1 : 1) * (4 + 14 * weight);
+  if (!el) return;
+  move(
+    el,
+    [
+      { transform: "none" },
+      { transform: `translateX(${far}%)`, offset: 0.2 },
+      { transform: `translateX(${-far / 2}%)`, offset: 0.5 },
+      { transform: `translateX(${far / 4}%)`, offset: 0.75 },
+      { transform: "none" },
+    ],
+    0.36,
+  );
+  if (!calm())
+    move(el, [{ filter: "brightness(2.4)" }, { filter: "none" }], 0.3);
+}
+function deal(app: HTMLElement, ids: string[], delay: number) {
+  ids.forEach((id, i) => {
+    const el = cardNode(app, id);
+    if (el)
+      move(
+        el,
+        [{ opacity: 0, transform: "translate(60px, 40px) rotate(6deg)" }, {}],
+        0.24,
+        "backwards",
+        delay + i * 0.05,
+      );
+  });
+}
+
+// Everything in the layer removes itself when its movement ends.
+function place(el: HTMLElement | SVGElement, x: number, y: number) {
+  if (!layer) {
+    layer = h("div", { class: "fx", "aria-hidden": "true" });
+    document.body.append(layer);
+  }
+  el.style.left = `${x}px`;
+  el.style.top = `${y}px`;
+  layer.append(el);
+}
+function centre(app: HTMLElement, side: Side) {
+  const r = body(app, side)?.getBoundingClientRect();
+  return r && { x: r.x + r.width / 2, y: r.y + r.height / 2, h: r.height };
+}
+const SPREAD = [0, -44, 44, -22, 22]; // keeps quick numbers apart
+let popped = 0;
+function pop(
+  app: HTMLElement,
+  side: Side,
+  text: string,
+  cls: string,
+  weight = 0,
+  seconds = 0.95,
+) {
+  const c = centre(app, side);
+  if (!c) return;
+  const el = h("div", { class: `pop ${cls}`, style: { "--weight": weight } });
+  el.textContent = text;
+  const call = cls === "call";
+  place(
+    el,
+    c.x + (call ? 0 : SPREAD[popped++ % SPREAD.length]),
+    c.y - c.h * (call ? 0.4 : 0.15),
+  );
+  // Long words must not leave a narrow screen.
+  const half = el.offsetWidth / 2 + 6;
+  el.style.left = `${Math.max(half, Math.min(innerWidth - half, Number.parseFloat(el.style.left)))}px`;
+  el.style.translate = "-50% -50%";
+  move(
+    el,
+    [
+      { opacity: 0, transform: "scale(0.6)" },
+      { opacity: 1, transform: "scale(1.15)", offset: 0.15 },
+      { opacity: 1, transform: "translateY(-14px)", offset: 0.7 },
+      { opacity: 0, transform: "translateY(-34px)" },
+    ],
+    seconds,
+  ).finished.then(
+    () => el.remove(),
+    () => el.remove(),
+  );
+}
+function shield(app: HTMLElement, side: Side) {
+  const c = centre(app, side);
+  if (!c) return;
+  const el = h(
+    "svg",
+    { class: "shield", viewBox: "0 0 100 120", width: c.h * 0.7 },
+    h("path", { d: "M50 6 92 20v36c0 28-18 46-42 58C26 102 8 84 8 56V20z" }),
+  ) as SVGElement;
+  place(el, c.x, c.y);
+  el.style.translate = "-50% -50%";
+  move(
+    el,
+    [
+      { opacity: 0, transform: "scale(0.8)" },
+      { opacity: 0.9, transform: "scale(1)", offset: 0.25 },
+      { opacity: 0, transform: "scale(1.12)" },
+    ],
+    0.5,
+  ).finished.then(
+    () => el.remove(),
+    () => el.remove(),
+  );
+}
+function fly(app: HTMLElement, card: HTMLElement, box: DOMRect, side: Side) {
+  const to = centre(app, side);
+  if (!to || calm()) return;
+  const el = card.cloneNode(true) as HTMLElement;
+  el.style.width = `${box.width}px`;
+  el.style.height = `${box.height}px`;
+  place(el, box.x, box.y);
+  const x = to.x - box.x - box.width / 2,
+    y = to.y - box.y - box.height / 2;
+  move(
+    el,
+    [
+      {},
+      { opacity: 0.9, offset: 0.6 },
+      { opacity: 0, transform: `translate(${x}px, ${y}px) scale(0.25)` },
+    ],
+    0.32,
+  ).finished.then(
+    () => el.remove(),
+    () => el.remove(),
+  );
+}
+// A status travels from whoever caused it to whoever bears it.
+function send(app: HTMLElement, e: BattleEvent) {
+  const a = centre(app, e.side),
+    b = centre(app, e.target);
+  if (!a || !b) return;
+  const el = h("div", { class: "pop" });
+  el.textContent = `「${e.status}」＋${e.n}`;
+  place(el, b.x, b.y + b.h * 0.2);
+  el.style.translate = "-50% -50%";
+  move(
+    el,
+    [
+      { opacity: 0, transform: `translate(${a.x - b.x}px, -40px) scale(0.7)` },
+      { opacity: 1, transform: "none", offset: 0.35 },
+      { opacity: 1, transform: "none", offset: 0.75 },
+      { opacity: 0, transform: "translateY(40px) scale(0.6)" },
+    ],
+    1,
+  ).finished.then(
+    () => el.remove(),
+    () => el.remove(),
+  );
+}
+function show(app: HTMLElement, e: BattleEvent, max: number) {
+  const weight = Math.min(1, (e.n / max) * 3), // as heavy as it sounds
+    say = (text: string, cls: string, w = 0) =>
+      pop(app, e.target, text, cls, w);
+  if (e.op === "damage") {
+    if (e.blocked) shield(app, e.target);
+    if (e.n) recoil(app, e.target, weight);
+    if (e.n) say(`−${e.n}`, "loss", weight);
+    else say(e.blocked ? "防いだ" : "0", "");
+  } else if (e.op === "burn") {
+    if (e.n) recoil(app, e.target, weight);
+    say(`${e.label} −${e.n}`, "loss", weight);
+  } else if (e.op === "lose") say(`−${e.n}`, "loss", weight);
+  else if (e.op === "heal") say(`＋${e.n}`, "gain", weight);
+  else if (e.op === "block") {
+    shield(app, e.target);
+    say(`防御 ＋${e.n}`, "");
+  } else if (e.op === "energy") say(`エネルギー ＋${e.n}`, "gain");
+  else if (e.op === "status") send(app, e);
+}

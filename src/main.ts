@@ -16,9 +16,16 @@ import {
   writeSlot,
 } from "./persistence/storage.ts";
 import { paintTerrain } from "./presentation/art.ts";
-import { cue, playCues, setCueWorld, unlock } from "./presentation/audio.ts";
-import { cuesOf } from "./presentation/cues.ts";
+import {
+  cue,
+  hushCues,
+  playCues,
+  setCueWorld,
+  unlock,
+} from "./presentation/audio.ts";
+import { cuesOf, sceneOf as fightOf } from "./presentation/cues.ts";
 import { h } from "./presentation/dom.ts";
+import { canStage, stageFight, stopFight } from "./presentation/fight.ts";
 import { hosted, saveFile } from "./presentation/host.ts";
 import { playMusic, sceneOf } from "./presentation/music.ts";
 import {
@@ -35,7 +42,7 @@ import { applyTheme, clearTheme } from "./presentation/theme.ts";
 import * as view from "./presentation/views.ts";
 import { type MapModel, project } from "./simulation/project.ts";
 import { reduce, start } from "./simulation/session.ts";
-import type { Command, Definition, Session } from "./types.ts";
+import type { Battle, Command, Definition, Session } from "./types.ts";
 import { requestWorld } from "./worker/client.ts";
 
 const app = document.getElementById("app") as HTMLElement,
@@ -222,8 +229,32 @@ function send(cmd: Command) {
     autosave();
   if (ses.notice) toast(ses.notice);
   if (ses.over && !before.over) playClosing();
+  else if (
+    before.battle &&
+    ses.battle &&
+    (cmd.type === "play" || cmd.type === "endTurn") &&
+    canStage()
+  )
+    showFight(before, before.battle, ses.battle, cmd);
   else render();
   return true;
+}
+function showFight(old: Session, before: Battle, after: Battle, cmd: Command) {
+  const from = project(old, def),
+    to = project(ses, def);
+  if (from.mode !== "battle" || to.mode !== "battle") return render();
+  stageFight({
+    app,
+    scene: fightOf(def, before, after, cmd),
+    from: from.battle,
+    to: to.battle,
+    card: cmd.type === "play" ? cmd.card : null,
+    draw: render,
+    skipped: () => {
+      hushCues();
+      cue(after.outcome === "won" ? "win" : after.outcome ? "lose" : "deal");
+    },
+  });
 }
 // Plays only right after the ending or on request; a loaded save opens the last page.
 function playClosing() {
@@ -679,6 +710,7 @@ function showMap(canvas: HTMLCanvasElement, map: MapModel) {
   );
 }
 function render() {
+  stopFight();
   if (screen === "game") playMusic(def, sceneOf(ses));
   else playMusic(screen === "lab" ? null : sky);
   if (screen === "title")

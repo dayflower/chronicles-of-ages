@@ -1204,6 +1204,8 @@ function tradeForm(vm: FieldModel, a: ActionModel, on: Handlers) {
   return f;
 }
 
+export const vitals = (f: { hp: number; max: number; block: number }) =>
+  `HP ${f.hp}/${f.max}　防御 ${f.block}`;
 export function battleView(vm: BattleModel, on: Handlers) {
   const b = vm.battle;
   const side = (
@@ -1214,7 +1216,7 @@ export function battleView(vm: BattleModel, on: Handlers) {
       "div",
       { class: `fighter ${cls}` },
       // The two face each other.
-      figure(vm.seeds.w, f.look, f.name, cls === "hero" ? "right" : "left"),
+      figure(vm.seeds.w, f.look, f.name, cls === "foe" ? "left" : "right"),
       h("strong", {}, f.name),
       h(
         "div",
@@ -1225,9 +1227,11 @@ export function battleView(vm: BattleModel, on: Handlers) {
           "aria-valuemax": f.max,
           "aria-label": `${f.name}のHP`,
         },
+        // The lower bar trails behind, so that a loss can be seen.
+        h("b", { style: { width: `${(f.hp / f.max) * 100}%` } }),
         h("i", { style: { width: `${(f.hp / f.max) * 100}%` } }),
       ),
-      h("span", {}, `HP ${f.hp}/${f.max}　防御 ${f.block}`),
+      h("span", { class: "vitals" }, vitals(f)),
       h(
         "div",
         { class: "marks" },
@@ -1261,10 +1265,10 @@ export function battleView(vm: BattleModel, on: Handlers) {
     h(
       "div",
       { class: "arena" },
-      side(b.hero, "hero"),
+      side(b.hero, b.outcome === "lost" ? "hero fallen" : "hero"),
       h(
         "div",
-        { class: "fighter foe" },
+        { class: `fighter foe${b.outcome === "won" ? " fallen" : ""}` },
         b.intent &&
           h(
             "div",
@@ -1311,9 +1315,15 @@ export function battleView(vm: BattleModel, on: Handlers) {
       "div",
       { class: "hand" },
       b.hand.map((c) =>
-        card(c, { onclick: () => on.play(c.id), disabled: !c.ok }, [
-          c.why && h("span", { class: "bad small" }, c.why),
-        ]),
+        card(
+          c,
+          {
+            onclick: () => on.play(c.id),
+            disabled: !c.ok,
+            "data-card": c.id,
+          },
+          [c.why && h("span", { class: "bad small" }, c.why)],
+        ),
       ),
     ),
     b.outcome &&

@@ -137,4 +137,9 @@ export function playCues(cues: Cue[]) {
   player ??= new CuePlayer(ctx, master, world);
   for (const c of cues) player.play(c.name, ctx.currentTime + c.at, c.weight);
 }
+// Drops the cues that are still to come.
+export const hushCues = () => {
+  player?.end();
+  player = null;
+};
 export const cue = (name: CueName) => playCues([{ name, at: 0, weight: 0.5 }]);

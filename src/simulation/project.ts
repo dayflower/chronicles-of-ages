@@ -960,3 +960,47 @@ const logLine = (def: Definition, l: BattleNote) =>
       status: `${l.label}：「${def.statuses.find((s) => s.id === l.statusId)?.name}」${l.n}`,
     }) as Partial<Record<BattleNote["op"], string>>
   )[l.op] ?? l.label;
+
+// The log keeps only its last lines, so once it is full the new ones are found by lining it up with the old one.
+function news(before: Battle, after: Battle): BattleNote[] {
+  const old = before.log.map((n) => JSON.stringify(n)),
+    now = after.log.map((n) => JSON.stringify(n));
+  let fresh = now.length - old.length;
+  while (
+    fresh < now.length &&
+    now
+      .slice(0, now.length - fresh)
+      .some((n, i) => n !== old[old.length - (now.length - fresh) + i])
+  )
+    fresh++;
+  return after.log.slice(after.log.length - fresh);
+}
+export interface BattleEvent {
+  op: BattleNote["op"];
+  side: Side; // who acted
+  target: Side; // who it happened to
+  label: string;
+  n: number;
+  blocked: number;
+  status: string | null;
+}
+// What a command did, as far as the player can see it.
+export const battleNews = (
+  def: Pick<Definition, "statuses">,
+  before: Battle,
+  after: Battle,
+): BattleEvent[] =>
+  news(before, after).map((l) => {
+    const status = def.statuses.find((s) => s.id === l.statusId),
+      outward =
+        l.op === "damage" || (l.op === "status" && status?.scope !== "self");
+    return {
+      op: l.op,
+      side: l.side,
+      target: outward ? (l.side === "hero" ? "foe" : "hero") : l.side,
+      label: l.label,
+      n: l.n ?? 0,
+      blocked: l.blocked ?? 0,
+      status: status?.name ?? null,
+    };
+  });
