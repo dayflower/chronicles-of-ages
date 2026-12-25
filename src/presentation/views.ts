@@ -1207,8 +1207,44 @@ function tradeForm(vm: FieldModel, a: ActionModel, on: Handlers) {
 
 export const vitals = (f: { hp: number; max: number; block: number }) =>
   `HP ${f.hp}/${f.max}　防御 ${f.block}`;
+export const inDanger = (f: { hp: number; max: number }) =>
+  f.hp > 0 && f.hp <= f.max * 0.3;
+type Forecast = BattleModel["battle"]["hand"][number]["forecast"];
+// Marks on both bars what a card would do; without a forecast it wipes the marks.
+function foresee(card: Element, forecast: Forecast) {
+  const battle = card.closest(".battle");
+  for (const side of ["hero", "foe"] as const) {
+    const el = battle?.querySelector(`.fighter.${side}`),
+      cut = el?.querySelector<HTMLElement>(".cut"),
+      next = el?.querySelector(".next"),
+      f = forecast?.[side];
+    if (!cut || !next) continue;
+    const max = Number(el?.querySelector(".hp")?.getAttribute("aria-valuemax")),
+      words = f
+        ? [
+            f.lost > 0 && `−${f.lost}`,
+            f.lost < 0 && `＋${-f.lost}`,
+            f.hp <= 0 && "倒れる",
+            f.block > 0 && `防御 ＋${f.block}`,
+            f.block < 0 && `防御 −${-f.block}`,
+          ].filter(Boolean)
+        : [];
+    cut.className = `cut${f && f.lost < 0 ? " gain" : ""}`;
+    cut.style.left = f
+      ? `${(Math.min(f.hp, f.hp + f.lost) / max) * 100}%`
+      : "0";
+    cut.style.width = f ? `${(Math.abs(f.lost) / max) * 100}%` : "0";
+    next.textContent = words.join("　");
+  }
+}
+const HOLD = 400; // ms after which a finger is only looking at a card, not playing it
+let pressed = 0;
 export function battleView(vm: BattleModel, on: Handlers) {
   const b = vm.battle;
+  const intent = b.intent,
+    detail = intent
+      ? `次の手「${intent.move}」：${intent.lines.join("・")}`
+      : "";
   const side = (
     f: BattleModel["battle"]["hero"] | BattleModel["battle"]["foe"],
     cls: string,
@@ -1221,16 +1257,22 @@ export function battleView(vm: BattleModel, on: Handlers) {
       h("strong", {}, f.name),
       h(
         "div",
-        {
-          class: "hp",
-          role: "meter",
-          "aria-valuenow": f.hp,
-          "aria-valuemax": f.max,
-          "aria-label": `${f.name}のHP`,
-        },
-        // The lower bar trails behind, so that a loss can be seen.
-        h("b", { style: { width: `${(f.hp / f.max) * 100}%` } }),
-        h("i", { style: { width: `${(f.hp / f.max) * 100}%` } }),
+        { class: "gauge" },
+        h("span", { class: "next" }),
+        h(
+          "div",
+          {
+            class: "hp",
+            role: "meter",
+            "aria-valuenow": f.hp,
+            "aria-valuemax": f.max,
+            "aria-label": `${f.name}のHP`,
+          },
+          // The lower bar trails behind, so that a loss can be seen.
+          h("b", { style: { width: `${(f.hp / f.max) * 100}%` } }),
+          h("i", { style: { width: `${(f.hp / f.max) * 100}%` } }),
+          h("span", { class: "cut", style: { width: 0 } }),
+        ),
       ),
       h("span", { class: "vitals" }, vitals(f)),
       h(
@@ -1250,7 +1292,7 @@ export function battleView(vm: BattleModel, on: Handlers) {
     );
   return h(
     "main",
-    { class: "battle" },
+    { class: `battle${inDanger(b.hero) ? " danger" : ""}` },
     h(
       "header",
       { class: "bar" },
@@ -1271,21 +1313,32 @@ export function battleView(vm: BattleModel, on: Handlers) {
       h(
         "div",
         { class: `fighter foe${b.outcome === "won" ? " fallen" : ""}` },
-        b.intent &&
+        intent &&
           h(
-            "div",
-            { class: "intent" },
+            "button",
+            {
+              class: `intent${intent.lethal ? " lethal" : ""}`,
+              title: detail,
+              onclick: () => on.toast(detail),
+            },
             h(
-              "div",
-              {},
-              `次の手「${b.intent.move}」：${b.intent.lines.join("・")}`,
+              "span",
+              { class: "signs" },
+              intent.signs.map((s) =>
+                h(
+                  "span",
+                  {},
+                  icon(s.op),
+                  s.status ? `${s.status} ${s.n}` : s.n,
+                ),
+              ),
             ),
             h(
               "strong",
-              { class: b.intent.lethal ? "bad" : "" },
-              b.intent.foeFalls
+              { class: intent.lethal ? "bad" : "" },
+              intent.foeFalls
                 ? "今終えれば相手が倒れる"
-                : `今終えると HP−${b.intent.hpLoss}${b.intent.lethal ? "（倒れる）" : ""}`,
+                : `今終えると HP−${intent.hpLoss}${intent.lethal ? "（倒れる）" : ""}`,
             ),
           ),
         [...side(b.foe, "foe").children],
@@ -1320,7 +1373,24 @@ export function battleView(vm: BattleModel, on: Handlers) {
         card(
           c,
           {
-            onclick: () => on.play(c.id),
+            onclick: (e: PointerEvent) => {
+              // Holding a card shows its forecast without playing it.
+              if (e.pointerType === "touch" && e.timeStamp - pressed > HOLD)
+                return;
+              on.play(c.id);
+            },
+            onpointerdown: (e: PointerEvent) => {
+              pressed = e.timeStamp;
+            },
+            onpointerenter: (e: Event) =>
+              foresee(e.currentTarget as Element, c.forecast),
+            onpointerleave: (e: Event) =>
+              foresee(e.currentTarget as Element, null),
+            onpointercancel: (e: Event) =>
+              foresee(e.currentTarget as Element, null),
+            onfocus: (e: Event) =>
+              foresee(e.currentTarget as Element, c.forecast),
+            onblur: (e: Event) => foresee(e.currentTarget as Element, null),
             disabled: !c.ok,
             "data-card": c.id,
           },

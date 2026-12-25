@@ -1,6 +1,6 @@
 // Session -> ViewModel. The only door to the presentation layer; undiscovered facts never pass.
 
-import { cardOf, playable, preview } from "../combat/battle.ts";
+import { cardOf, playable, preview, reduceBattle } from "../combat/battle.ts";
 import { upgraded } from "../combat/cards.ts";
 import { conjuncts, evaluate } from "../core/expr.ts";
 import {
@@ -868,6 +868,16 @@ function handOrder(def: Definition, b: Battle) {
     );
   });
 }
+// What playing a card would change at once. Drawn cards are left out: nobody can know them yet.
+function forecast(def: Definition, b: Battle, card: string) {
+  const after = reduceBattle(def, b, { type: "play", card }),
+    change = (side: Side) => ({
+      hp: after[side].hp,
+      lost: b[side].hp - after[side].hp,
+      block: after[side].block - b[side].block,
+    });
+  return { hero: change("hero"), foe: change("foe") };
+}
 function battleView(ses: Session, def: Definition, b: Battle) {
   const S = ses.S,
     p = b.outcome ? null : preview(def, b);
@@ -913,6 +923,14 @@ function battleView(ses: Session, def: Definition, b: Battle) {
           }),
         )
         .map((x) => x.replace("相手に", "あなたに")),
+      // What will really happen, with every status counted in.
+      signs: battleNews(def, b, p.after)
+        .filter((e) => e.side === "foe" && e.op !== "burn")
+        .map((e) => ({
+          op: e.op,
+          n: e.n + e.blocked,
+          status: e.status,
+        })),
       hpLoss: p.hpLoss,
       lethal: p.lethal,
       foeFalls: p.foeFalls,
@@ -925,6 +943,7 @@ function battleView(ses: Session, def: Definition, b: Battle) {
         id,
         ...cardView(def, S, c),
         ok: q.ok,
+        forecast: q.ok ? forecast(def, b, id) : null,
         why:
           q.why === "energy"
             ? "エネルギー不足"

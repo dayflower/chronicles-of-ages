@@ -25,7 +25,12 @@ import {
 } from "./presentation/audio.ts";
 import { cuesOf, sceneOf as fightOf } from "./presentation/cues.ts";
 import { h } from "./presentation/dom.ts";
-import { canStage, stageFight, stopFight } from "./presentation/fight.ts";
+import {
+  canStage,
+  openFight,
+  stageFight,
+  stopFight,
+} from "./presentation/fight.ts";
 import { hosted, saveFile } from "./presentation/host.ts";
 import { playMusic, sceneOf } from "./presentation/music.ts";
 import {
@@ -38,6 +43,7 @@ import {
 import { reel } from "./presentation/reel.ts";
 import { relationChart } from "./presentation/relations.ts";
 import { loadSound, soundButton, soundPanel } from "./presentation/sound.ts";
+import { strikeOf } from "./presentation/strike.ts";
 import { applyTheme, clearTheme } from "./presentation/theme.ts";
 import * as view from "./presentation/views.ts";
 import { type MapModel, project } from "./simulation/project.ts";
@@ -236,7 +242,13 @@ function send(cmd: Command) {
     canStage()
   )
     showFight(before, before.battle, ses.battle, cmd);
-  else render();
+  else {
+    render();
+    if (ses.battle && (!before.battle || cmd.type === "retry") && canStage()) {
+      const vm = project(ses, def);
+      if (vm.mode === "battle") openFight(app, vm.battle);
+    }
+  }
   return true;
 }
 function showFight(old: Session, before: Battle, after: Battle, cmd: Command) {
@@ -249,6 +261,7 @@ function showFight(old: Session, before: Battle, after: Battle, cmd: Command) {
     from: from.battle,
     to: to.battle,
     card: cmd.type === "play" ? cmd.card : null,
+    strike: strikeOf(def.version, def.worldSeed, def.frame.medium.id),
     draw: render,
     skipped: () => {
       hushCues();

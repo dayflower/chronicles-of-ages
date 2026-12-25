@@ -1,9 +1,10 @@
 // Acts out what a battle command did. The state is already decided; this only delays and decorates its display.
 import type { BattleEvent, BattleModel } from "../simulation/project.ts";
 import type { Side } from "../types.ts";
-import type { Scene } from "./cues.ts";
+import { OPENING, type Scene } from "./cues.ts";
 import { h } from "./dom.ts";
-import { vitals } from "./views.ts";
+import type { Strike } from "./strike.ts";
+import { inDanger, vitals } from "./views.ts";
 
 type Shown = BattleModel["battle"];
 type Vitals = Record<Side, { hp: number; max: number; block: number }>;
@@ -13,6 +14,7 @@ export interface Staging {
   from: Shown;
   to: Shown;
   card: string | null; // the card being played
+  strike: Strike;
   draw: () => void; // draws the new state
   skipped: () => void;
 }
@@ -37,6 +39,7 @@ export function stopFight() {
 
 export function stageFight(s: Staging) {
   stopFight();
+  layer?.querySelector(".foe-name")?.remove();
   const { app, scene, from, to } = s,
     held = scene.turn > 0,
     shown: Vitals = { hero: pick(from.hero), foe: pick(from.foe) };
@@ -52,7 +55,7 @@ export function stageFight(s: Staging) {
       later(b.at - since, () => {
         apply(shown, e);
         put(app, shown);
-        show(app, e, shown[e.target].max);
+        show(app, e, shown[e.target].max, s.strike);
       });
     }
   };
@@ -154,10 +157,11 @@ export function apply(shown: Vitals, e: BattleEvent) {
   if (e.op === "block") f.block += e.n;
 }
 function put(app: HTMLElement, v: Vitals) {
+  app.querySelector(".battle")?.classList.toggle("danger", inDanger(v.hero));
   for (const side of ["hero", "foe"] as const) {
     const el = app.querySelector(`.fighter.${side}`);
     if (!el) continue;
-    for (const bar of el.querySelectorAll<HTMLElement>(".hp > *"))
+    for (const bar of el.querySelectorAll<HTMLElement>(".hp > b, .hp > i"))
       bar.style.width = `${(v[side].hp / v[side].max) * 100}%`;
     const text = el.querySelector(".vitals");
     if (text) text.textContent = vitals(v[side]);
@@ -331,6 +335,82 @@ function fly(app: HTMLElement, card: HTMLElement, box: DOMRect, side: Side) {
     () => el.remove(),
   );
 }
+// The blow itself, in the manner of the world.
+export function strikeAt(at: Element, s: Strike, by: Side, weight: number) {
+  const box = at.getBoundingClientRect(),
+    size = box.height * (0.95 + 0.45 * weight),
+    el = h(
+      "svg",
+      { class: "strike", viewBox: "-104 -104 208 208", width: size },
+      h("path", { d: s.d }),
+    ) as SVGElement,
+    // The two strike in mirrored directions.
+    pose = `scale(${by === "hero" ? 1 : -1}, 1) rotate(${s.tilt}deg)`;
+  // The place struck may have a palette of its own.
+  el.style.color = getComputedStyle(at).getPropertyValue(s.colors[by]);
+  place(el, box.x + box.width / 2, box.y + box.height / 2);
+  el.style.translate = "-50% -50%";
+  const swept = s.form === "slash" || s.form === "claw";
+  move(
+    el,
+    [
+      {
+        opacity: 0.2,
+        transform: `${pose} ${swept ? "translateX(-45%) scale(0.2, 1)" : s.form === "bolt" ? "translateY(-45%) scale(1, 0.2)" : "scale(0.2)"}`,
+      },
+      { opacity: 1, transform: `${pose} scale(1)`, offset: 0.4 },
+      {
+        opacity: 0,
+        transform: `${pose} ${swept ? "translateX(18%) scale(1.05, 0.6)" : "scale(1.2)"}`,
+      },
+    ],
+    0.42,
+  ).finished.then(
+    () => el.remove(),
+    () => el.remove(),
+  );
+}
+// Both come on from their own side, and the name of the enemy stands between them.
+export function openFight(app: HTMLElement, b: Shown) {
+  for (const [side, from] of [
+    ["hero", "-45vw"],
+    ["foe", "45vw"],
+  ] as const) {
+    const el = app.querySelector(`.fighter.${side}`);
+    if (el)
+      move(
+        el,
+        [{ opacity: 0, transform: `translateX(${from})` }, {}],
+        0.5,
+        "backwards",
+      );
+  }
+  const arena = app.querySelector(".arena")?.getBoundingClientRect();
+  if (arena) {
+    layer?.querySelector(".foe-name")?.remove();
+    const el = h("div", { class: "foe-name" }, b.foe.name);
+    place(el, innerWidth / 2, arena.y + arena.height * 0.3);
+    el.style.translate = "-50% -50%";
+    move(
+      el,
+      [
+        { opacity: 0, transform: "scale(1.5)" },
+        { opacity: 1, transform: "none", offset: 0.25 },
+        { opacity: 1, transform: "none", offset: 0.75 },
+        { opacity: 0, transform: "scale(0.96)" },
+      ],
+      1.3,
+    ).finished.then(
+      () => el.remove(),
+      () => el.remove(),
+    );
+  }
+  deal(
+    app,
+    b.hand.map((c) => c.id),
+    OPENING,
+  );
+}
 // A status travels from whoever caused it to whoever bears it.
 function send(app: HTMLElement, e: BattleEvent) {
   const a = centre(app, e.side),
@@ -354,11 +434,13 @@ function send(app: HTMLElement, e: BattleEvent) {
     () => el.remove(),
   );
 }
-function show(app: HTMLElement, e: BattleEvent, max: number) {
+function show(app: HTMLElement, e: BattleEvent, max: number, strike: Strike) {
   const weight = Math.min(1, (e.n / max) * 3), // as heavy as it sounds
     say = (text: string, cls: string, w = 0) =>
       pop(app, e.target, text, cls, w);
   if (e.op === "damage") {
+    const at = body(app, e.target);
+    if (at && (e.n || e.blocked)) strikeAt(at, strike, e.side, weight);
     if (e.blocked) shield(app, e.target);
     if (e.n) recoil(app, e.target, weight);
     if (e.n) say(`−${e.n}`, "loss", weight);

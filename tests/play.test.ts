@@ -228,6 +228,48 @@ test("the shown hand groups copies and leaves the drawn order alone", () => {
   }
   assert.ok(split > 0, "a drawn hand with separated copies was found");
 });
+test("the forecasts of cards and of the enemy's move come true", () => {
+  let cards = 0,
+    blows = 0;
+  for (const w of [2, 4]) {
+    const d = world(w),
+      pre = before(d, "fight", 160, "fight");
+    if (!pre) continue;
+    let ses = must(d, pre, { type: "fight" });
+    for (let i = 0; i < 12 && !ses.battle?.outcome; i++) {
+      const vm = project(ses, d);
+      assert.ok(vm.mode === "battle");
+      for (const c of vm.battle.hand) {
+        assert.equal(Boolean(c.forecast), c.ok);
+        if (!c.forecast) continue;
+        const after = present(
+          must(d, ses, { type: "play", card: c.id }).battle,
+        );
+        assert.equal(c.forecast.foe.hp, after.foe.hp);
+        assert.equal(c.forecast.hero.hp, after.hero.hp);
+        cards++;
+      }
+      const card = vm.battle.hand.find((c) => c.ok);
+      if (card && i % 2) {
+        ses = must(d, ses, { type: "play", card: card.id });
+        continue;
+      }
+      const guard = vm.battle.hero.block,
+        blow = present(vm.battle.intent)
+          .signs.filter((s) => s.op === "damage")
+          .reduce((sum, s) => sum + s.n, 0);
+      if (blow) {
+        assert.equal(
+          present(vm.battle.intent).hpLoss,
+          Math.min(vm.battle.hero.hp, Math.max(0, blow - guard)),
+        );
+        blows++;
+      }
+      ses = must(d, ses, { type: "endTurn" });
+    }
+  }
+  assert.ok(cards > 0 && blows > 0);
+});
 test("a pending interception survives a JSON round trip", () => {
   let hit: Session | null = null,
     d = world(4);

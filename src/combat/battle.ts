@@ -226,6 +226,7 @@ export function preview(def: Definition, battle: Battle) {
     foeBlock: b.foe.block,
     lethal: b.outcome === "lost",
     foeFalls: b.outcome === "won",
+    after: b,
   };
 }
 export function playable(

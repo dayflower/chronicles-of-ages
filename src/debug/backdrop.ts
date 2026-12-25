@@ -1,9 +1,12 @@
 // Gallery of the scenery behind battles, for every medium at once. Makes no world and never touches saves.
 import { parseSeed, stream } from "../core/rng.ts";
+import { GENERATOR_VERSION } from "../core/version.ts";
 import { MEDIA } from "../data/semantics.ts";
 import { backdrop } from "../presentation/backdrop.ts";
 import { h } from "../presentation/dom.ts";
+import { strikeAt } from "../presentation/fight.ts";
 import { figure } from "../presentation/figure.ts";
+import { strikeOf } from "../presentation/strike.ts";
 import { themeVars } from "../presentation/theme.ts";
 import type { Medium } from "../types.ts";
 
@@ -59,6 +62,25 @@ const tile = (m: Medium, bright: boolean) =>
       "figcaption",
       {},
       `${m.word}（${m.id}）${bright ? "明" : "暗"}`,
+      fighters &&
+        h(
+          "button",
+          {
+            onclick: (e: Event) => {
+              const box = (e.currentTarget as Element).closest("figure"),
+                strike = strikeOf(GENERATOR_VERSION, seed, m.id);
+              for (const [by, on, wait] of [
+                ["hero", "foe", 0],
+                ["foe", "hero", 450],
+              ] as const)
+                setTimeout(() => {
+                  const at = box?.querySelector(`.${on} > svg`);
+                  if (at) strikeAt(at, strike, by, 0.5);
+                }, wait);
+            },
+          },
+          "攻撃",
+        ),
       h(
         "button",
         {

@@ -632,6 +632,8 @@ export interface Scene {
   call: { at: number; text: string } | null; // the enemy announces its move
   fall: number | null; // when the loser goes down
 }
+// The cards are dealt once the two have come on.
+export const OPENING = 0.35;
 const MOST = 8;
 export function sceneOf(
   def: Pick<Definition, "statuses">,
@@ -717,7 +719,7 @@ export function cuesOf(
   const one = (name: CueName): Cue[] => [{ name, at: 0, weight: 0.5 }];
   if (cmd.type === "move") return one("move");
   if (after.battle && (!before.battle || cmd.type === "retry"))
-    return one("deal");
+    return [{ name: "deal", at: OPENING, weight: 0.5 }];
   if (
     before.battle &&
     after.battle &&
