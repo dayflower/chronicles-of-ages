@@ -49,6 +49,12 @@ class Element extends Node {
     this.childNodes = [];
     this.append(...l);
   }
+  replaceWith(next: Node) {
+    const siblings = this.parentNode?.childNodes ?? [];
+    siblings.splice(siblings.indexOf(this), 1, next);
+    next.parentNode = this.parentNode;
+    this.parentNode = null;
+  }
   override get textContent(): string {
     return this.childNodes.map((c) => c.textContent).join("");
   }
@@ -121,7 +127,11 @@ test("the whole interface can be driven from the title into play, menus and comb
   const rolls = app.querySelectorAll(".dice");
   assert.equal(rolls.length, 2);
   for (const [i, name] of ["w", "p"].entries()) {
+    const chart = app.querySelector(".chart");
     press(rolls[i]);
+    // The sky follows the world seed, and only that one.
+    assert.equal(app.querySelectorAll(".chart").length, 1);
+    assert.equal(app.querySelector(".chart") === chart, name === "p");
     const input = app
       .querySelectorAll("input")
       .find((e) => e.attrs.name === name) as unknown as { value: string };

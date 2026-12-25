@@ -119,6 +119,194 @@ export function figure(seed: number, sapient: string | null, name: string) {
   );
 }
 
+// Star chart behind the title: a sun, its planets on their orbits, and constellations.
+// The seed only picks the picture; the chart says nothing about the world of that seed.
+export function starChart(seed: number) {
+  const r = stream("star-chart", seed),
+    within = (lo: number, hi: number) => lo + r.next() * (hi - lo);
+  // The sun sits near one of the four corners; inward points from it to the page.
+  const west = r.chance(0.5),
+    north = r.chance(0.5),
+    across = r.next().toFixed(3),
+    down = r.next().toFixed(3),
+    inward = Math.atan2(north ? 1 : -1, west ? 1 : -1) / (Math.PI * 2);
+  // The orbital plane is seen at a slant: flattened, then turned on the page.
+  const flat = within(0.46, 0.68),
+    turned = within(-0.1, 0.1) * Math.PI * 2,
+    onPlane = (radius: number, turn: number) => {
+      const t = turn * Math.PI * 2,
+        x = Math.cos(t) * radius,
+        y = Math.sin(t) * radius * flat,
+        c = Math.cos(turned),
+        s = Math.sin(turned);
+      return `${(x * c - y * s).toFixed(1)} ${(x * s + y * c).toFixed(1)}`;
+    },
+    // Closed ellipse with the sun at one focus, starting from its nearest point.
+    orbitPath = (size: number, eccentricity: number, nearest: number) =>
+      `M${Array.from({ length: 180 }, (_, i) =>
+        onPlane(
+          (size * (1 - eccentricity ** 2)) /
+            (1 + eccentricity * Math.cos((i / 180) * Math.PI * 2)),
+          nearest + i / 180,
+        ),
+      ).join("L")}Z`;
+  const polar = (radius: number, turn: number) => {
+      const t = turn * Math.PI * 2;
+      return [Math.cos(t) * radius, Math.sin(t) * radius].map((n) =>
+        n.toFixed(1),
+      );
+    },
+    ticks = (radius: number, count: number, size: (i: number) => number) =>
+      Array.from(
+        { length: count },
+        (_, i) =>
+          `M${onPlane(radius, i / count)}L${onPlane(radius + size(i), i / count)}`,
+      ).join("");
+  const stars = Array.from({ length: 600 }, () => {
+    const [cx, cy] = polar(1250 * Math.sqrt(r.next()), r.next());
+    return h("circle", {
+      cx,
+      cy,
+      r: (0.5 + r.next() ** 4 * 1.7).toFixed(2),
+      opacity: (0.25 + r.next() * 0.6).toFixed(2),
+    });
+  });
+  const constellations = Array.from({ length: 11 }, (_, i) => {
+    let x = 0,
+      y = 0;
+    const [ox, oy] = polar(430 + r.next() * 450, (i + r.next() * 0.6) / 11),
+      heading = r.next() * Math.PI * 2,
+      points = Array.from({ length: 4 + r.int(3) }, () => {
+        const turn = heading + (r.next() - 0.5) * 2.4,
+          step = 28 + r.next() * 38;
+        x += Math.cos(turn) * step;
+        y += Math.sin(turn) * step;
+        return [(Number(ox) + x).toFixed(1), (Number(oy) + y).toFixed(1)];
+      });
+    return h(
+      "g",
+      { class: "constellation" },
+      h("polyline", { points: points.join(" ") }),
+      points.map(([cx, cy]) =>
+        h("circle", { cx, cy, r: (1.6 + r.next() * 1.4).toFixed(2) }),
+      ),
+    );
+  });
+  // Each orbit starts beyond the farthest point of the one inside it, so none cross.
+  const orbits: { orbit: number; e: number; near: number }[] = [],
+    scales: number[] = [],
+    scaleAfter = 3 + r.int(2);
+  for (let reach = within(66, 84); ; ) {
+    const e = within(0.03, 0.17),
+      orbit = reach / (1 - e);
+    if (orbit > 760) break;
+    orbits.push({ orbit, e, near: r.next() });
+    const far = orbit * (1 + e),
+      scaled = orbits.length === scaleAfter;
+    reach = far * within(1.08, 1.32) + (scaled ? 40 : 8);
+    if (scaled) scales.push((far + reach) / 2);
+  }
+  const last = orbits[orbits.length - 1];
+  scales.push(last.orbit * (1 + last.e) + within(25, 60));
+  const planets = orbits.map(({ orbit, e, near }) => {
+    const size = within(4, orbit < 220 ? 8 : 17),
+      ring = size > 8 && r.chance(0.35),
+      // Bigger planets may keep more moons, each on its own circle.
+      moons = Array.from(
+        { length: size > 11 ? r.int(4) : size > 5.5 ? r.int(3) : 0 },
+        (_, i) => (ring ? size * 2 : size) + within(8, 11) + i * 9,
+      ).map((distance) => ({ distance, spot: polar(distance, r.next()) })),
+      // Start on the side of the sun where the page has room.
+      at = (inward + within(-0.28, 0.28) - near + 2) % 1,
+      period = 90 * (orbit / 96) ** 1.35;
+    const d = orbitPath(orbit, e, near);
+    return [
+      h("path", { class: "orbit", d }),
+      h(
+        "g",
+        {
+          class: "planet",
+          style: {
+            "offset-path": `path("${d}")`,
+            "--period": `${period.toFixed(0)}s`,
+            "--at": at.toFixed(3),
+          },
+        },
+        h("circle", { r: size }),
+        ring && h("ellipse", { class: "orbit", rx: size * 2, ry: size * 0.6 }),
+        moons.map(({ distance, spot: [cx, cy] }) => [
+          h("circle", { class: "orbit", r: distance.toFixed(1) }),
+          h("circle", { class: "moon", cx, cy, r: 2.4 }),
+        ]),
+      ),
+    ];
+  });
+  return h(
+    "svg",
+    {
+      class: `chart${north ? " north" : ""}${west ? " west" : ""}`,
+      viewBox: "-1000 -1000 2000 2000",
+      "aria-hidden": "true",
+      // Rendering the screen again must not send the planets back to the start.
+      style: {
+        "--elapsed": `${(performance.now() / 1000).toFixed(2)}s`,
+        // How far the sun is from its corner, within the range the styles allow.
+        "--across": across,
+        "--down": down,
+      },
+    },
+    h("g", { class: "stars" }, stars),
+    constellations,
+    scales.map((radius) => [
+      h("path", {
+        class: "scale",
+        d: ticks(radius, radius < 500 ? 180 : 360, (i) => (i % 15 ? 5 : 14)),
+      }),
+      h("path", { class: "scale", d: orbitPath(radius, 0, 0) }),
+    ]),
+    planets,
+    h(
+      "g",
+      { class: "sun" },
+      h(
+        "radialGradient",
+        { id: "sun-glow" },
+        [
+          [0.2, 0.5],
+          [0.4, 0.2],
+          [0.65, 0.06],
+          [1, 0],
+        ].map(([offset, opacity]) =>
+          h("stop", { offset, "stop-opacity": opacity }),
+        ),
+      ),
+      h("circle", { r: 75, fill: "url(#sun-glow)" }),
+      h("circle", { r: 15 }),
+    ),
+  );
+}
+
+// A shooting star that waits a while, crosses the sky once, and then makes way for
+// the next one. It needs no timer, so nothing is left running when the screen goes away.
+export function meteor(roll: () => number): HTMLElement {
+  const r = stream("meteor", roll()),
+    fall = 14 + r.next() * 26,
+    leftward = r.chance(0.5),
+    start = r.next() * 60;
+  return h("span", {
+    class: "meteor",
+    "aria-hidden": "true",
+    style: {
+      left: `${(leftward ? 100 - start : start).toFixed(1)}%`,
+      top: `${(r.next() * 45).toFixed(1)}%`,
+      "--angle": `${(leftward ? 180 - fall : fall).toFixed(1)}deg`,
+      "--wait": `${(8 + r.next() * 27).toFixed(1)}s`,
+      "--flight": `${(0.8 + r.next() * 0.6).toFixed(2)}s`,
+    },
+    onanimationend: (e) => e.target.replaceWith(meteor(roll)),
+  });
+}
+
 // Control point of the curve that draws a route; the terrain follows the same curve.
 export function routeBend(id: string, a: Point, b: Point): Point {
   const bend = ((id.charCodeAt(id.length - 1) % 5) - 2) * 9;

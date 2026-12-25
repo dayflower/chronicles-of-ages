@@ -1,5 +1,6 @@
 // Pure rendering: ViewModel + callbacks -> elements. No game rules live here.
 
+import { parseSeed } from "../core/rng.ts";
 import type { SlotName } from "../persistence/storage.ts";
 import type {
   ActionModel,
@@ -12,7 +13,7 @@ import type {
   MapModel,
 } from "../simulation/project.ts";
 import type { Failure, MeansType, Offer } from "../types.ts";
-import { figure, icon, routeBend } from "./art.ts";
+import { figure, icon, meteor, routeBend, starChart } from "./art.ts";
 import { type Attrs, type Children, h } from "./dom.ts";
 
 export type TabName = "goal" | "deck" | "items" | "people" | "log";
@@ -67,6 +68,7 @@ export interface Handlers extends MapHandlers {
   disclose(): void;
 }
 export interface TitleModel {
+  sky: number; // picks the star chart while no world seed is entered
   canResume: boolean;
   w?: string;
   p?: string;
@@ -136,6 +138,7 @@ function seedField(
   placeholder: string,
   value: string | undefined,
   on: Handlers,
+  changed?: (text: string) => void,
 ) {
   const id = `seed-${name}`,
     input = h("input", {
@@ -146,6 +149,7 @@ function seedField(
       autocomplete: "off",
       placeholder,
       value: value ?? "",
+      oninput: (e) => changed?.(e.target.value),
     });
   return h(
     "div",
@@ -161,6 +165,7 @@ function seedField(
         title: "ランダムに決める",
         onclick: () => {
           input.value = String(on.roll());
+          changed?.(input.value);
         },
       },
       dice(),
@@ -168,9 +173,24 @@ function seedField(
   );
 }
 export function titleView(m: TitleModel, on: Handlers) {
+  // A world seed has its own sky; without a valid one, the sky is whatever was drawn.
+  const skyOf = (text: string) => parseSeed(text) ?? m.sky;
+  let sky = skyOf(m.w ?? ""),
+    chart = starChart(sky);
+  const follow = (text: string) => {
+    const next = skyOf(text);
+    if (next === sky) return;
+    sky = next;
+    const drawn = starChart(sky);
+    drawn.classList.add("fresh");
+    chart.replaceWith(drawn);
+    chart = drawn;
+  };
   return h(
     "main",
     { class: "title" },
+    chart,
+    meteor(on.roll),
     h(
       "div",
       {},
@@ -200,7 +220,7 @@ export function titleView(m: TitleModel, on: Handlers) {
             on.begin(e.target.w.value, e.target.p.value);
           },
         },
-        seedField("w", "世界シード", "空欄なら自動で決まる", m.w, on),
+        seedField("w", "世界シード", "空欄なら自動で決まる", m.w, on, follow),
         seedField("p", "プレイシード", "空欄なら世界シードから決まる", m.p, on),
         m.error && h("p", { class: "bad", role: "alert" }, m.error),
         h("button", { class: m.canResume ? "" : "primary" }, "新しい世界へ"),

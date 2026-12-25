@@ -23,6 +23,8 @@ const SVG = new Set([
   "ellipse",
   "title",
   "polyline",
+  "radialGradient",
+  "stop",
 ]);
 export function h<K extends keyof HTMLElementTagNameMap>(
   tag: K,

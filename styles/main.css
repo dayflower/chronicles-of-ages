@@ -125,6 +125,9 @@ ul {
 
 /* Title */
 .title {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   min-height: 100dvh;
   display: grid;
   place-items: center;
@@ -139,6 +142,113 @@ ul {
 .title h1 {
   font-size: clamp(2.6rem, 11vw, 4rem);
   letter-spacing: 0.08em;
+}
+.chart {
+  /* The sun sits near a corner, by default the lower right; the stars spill over the box to reach the far one. */
+  position: absolute;
+  z-index: -1;
+  /* Distance of the sun from the sides of the page; the cap keeps it beside the form. */
+  --x: min(8% + 16% * var(--across), max(8%, 50% - 320px));
+  --y: calc(10% + 18% * var(--down));
+  left: calc(100% - var(--x));
+  top: calc(100% - var(--y));
+  width: 170vmax;
+  height: 170vmax;
+  overflow: visible;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  fill: none;
+  stroke-width: 1;
+}
+.chart :is(circle, ellipse, path, polyline) {
+  vector-effect: non-scaling-stroke;
+}
+.chart.west {
+  left: var(--x);
+}
+.chart.north {
+  top: var(--y);
+}
+.chart.fresh {
+  animation: appear 0.6s ease-out;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+.stars {
+  fill: var(--ink);
+  opacity: 0.7;
+}
+.constellation {
+  fill: var(--mark);
+  opacity: 0.5;
+}
+.constellation polyline {
+  fill: none;
+  stroke: var(--mark);
+  stroke-opacity: 0.55;
+}
+.chart .orbit {
+  fill: none;
+  stroke: var(--accent);
+  stroke-opacity: 0.28;
+}
+.chart .scale {
+  stroke: var(--accent);
+  stroke-opacity: 0.2;
+}
+.planet {
+  /* Dark enough for text to stay readable while a planet passes behind it. */
+  fill: #75653f;
+  animation: revolve var(--period) linear infinite;
+  animation-delay: calc(var(--period) * var(--at) * -1 - var(--elapsed));
+  /* Also the resting place when motion is off. */
+  offset-distance: calc(var(--at) * 100%);
+  offset-rotate: 0deg;
+}
+.planet .moon {
+  fill: var(--dim);
+}
+.sun {
+  fill: var(--accent);
+  stroke: none;
+}
+.sun stop {
+  stop-color: var(--accent);
+}
+@keyframes revolve {
+  from {
+    offset-distance: 0%;
+  }
+  to {
+    offset-distance: 100%;
+  }
+}
+.meteor {
+  position: absolute;
+  z-index: -1;
+  width: 13vmax;
+  height: 2px;
+  border-radius: 1px;
+  background: linear-gradient(to right, transparent, var(--ink));
+  opacity: 0;
+  pointer-events: none;
+  animation: streak var(--flight) var(--wait) ease-in;
+}
+@keyframes streak {
+  from {
+    opacity: 0;
+    transform: rotate(var(--angle)) translateX(0) scaleX(0.2);
+  }
+  25% {
+    opacity: 0.85;
+  }
+  to {
+    opacity: 0;
+    transform: rotate(var(--angle)) translateX(45vmax) scaleX(1);
+  }
 }
 .fields {
   display: grid;
@@ -693,6 +803,11 @@ button:hover:not(:disabled) {
 }
 
 @media (max-width: 860px) {
+  /* The text fills the width here, so keep the sun above or below it instead. */
+  .chart {
+    --x: calc(8% + 16% * var(--across));
+    --y: calc(8% + 7% * var(--down));
+  }
   .field {
     grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
   }
@@ -800,6 +915,13 @@ button:hover:not(:disabled) {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .meteor {
+    display: none;
+  }
+  .chart.fresh,
+  .planet {
+    animation: none;
+  }
   * {
     /* biome-ignore lint/complexity/noImportantStyles: must win over every rule for people who asked for less motion */
     transition: none !important;

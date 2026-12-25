@@ -37,6 +37,7 @@ import { requestWorld } from "./worker/client.ts";
 const app = document.getElementById("app") as HTMLElement,
   toastEl = document.getElementById("toast") as HTMLElement;
 type Screen = "title" | "loading" | "failure" | "game" | "lab";
+const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 // The world and session being played. `def` and `ses` are set together, and every in-game handler runs only while they are.
 let def: Definition,
   ses: Session,
@@ -47,7 +48,8 @@ let screen: Screen = "title",
   storageOk = true,
   overlay: (() => HTMLElement) | null = null,
   disclose = false;
-let titleModel: Omit<view.TitleModel, "canResume"> = {},
+let titleModel: Omit<view.TitleModel, "canResume" | "sky"> = {},
+  sky = newSeed(), // stays the same until the title screen is opened again
   loading: view.LoadingModel = { w: 0, progress: 0, label: "" },
   failure: view.FailureModel = { w: 0, v: GENERATOR_VERSION, failures: [] };
 const ui: view.UiState = {
@@ -65,7 +67,6 @@ function toast(text: string) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.remove("on"), 3200);
 }
-const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 
 async function refreshSlots() {
   try {
@@ -175,6 +176,7 @@ function toTitle() {
   screen = "title";
   overlay = null;
   titleModel = {};
+  sky = newSeed();
   document.title = "星霜異聞録";
   refreshSlots().then(render);
 }
@@ -674,7 +676,7 @@ function render() {
   let node: HTMLElement;
   if (screen === "title")
     node = view.titleView(
-      { ...titleModel, canResume: Boolean(slots.auto) },
+      { ...titleModel, sky, canResume: Boolean(slots.auto) },
       on,
     );
   else if (screen === "loading") node = view.loadingView(loading, on);
