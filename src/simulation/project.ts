@@ -43,6 +43,7 @@ import type {
   Battle,
   BattleNote,
   Card,
+  CardKind,
   Change,
   Definition,
   Effect,
@@ -849,6 +850,24 @@ function outcomeLines(ses: Session, def: Definition, c: Change) {
   return [...new Set(out)].slice(0, 7);
 }
 
+const KIND_ORDER: CardKind[] = ["basic", "skill", "item", "person", "memory"];
+// Display order only: copies of a card sit together, while the battle keeps the drawn order.
+function handOrder(def: Definition, b: Battle) {
+  const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
+  return [...b.hand].sort((x, y) => {
+    const p = b.cards[x],
+      q = b.cards[y],
+      c = def.cards[p.defId],
+      d = def.cards[q.defId];
+    return (
+      KIND_ORDER.indexOf(c.kind) - KIND_ORDER.indexOf(d.kind) ||
+      c.cost - d.cost ||
+      cmp(p.defId, q.defId) ||
+      p.numericUpgrades - q.numericUpgrades ||
+      cmp(x, y)
+    );
+  });
+}
 function battleView(ses: Session, def: Definition, b: Battle) {
   const S = ses.S,
     p = b.outcome ? null : preview(def, b);
@@ -898,7 +917,7 @@ function battleView(ses: Session, def: Definition, b: Battle) {
       foeFalls: p.foeFalls,
       foeLoss: p.foeLoss,
     },
-    hand: b.hand.map((id) => {
+    hand: handOrder(def, b).map((id) => {
       const c = cardOf(def, b.cards[id]),
         q = playable(def, b, id);
       return {

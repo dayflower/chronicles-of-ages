@@ -201,6 +201,33 @@ test("retry repeats the same hand, retreat restores the moment before", () => {
     fight.hand,
   );
 });
+test("the shown hand groups copies and leaves the drawn order alone", () => {
+  let split = 0;
+  for (const w of [2, 4]) {
+    const d = world(w),
+      pre = before(d, "fight", 160, "fight");
+    if (!pre) continue;
+    let ses = must(d, pre, { type: "fight" });
+    for (let i = 0; i < 4 && !ses.battle?.outcome; i++) {
+      const b = present(ses.battle),
+        drawn = [...b.hand],
+        vm = project(ses, d);
+      assert.ok(vm.mode === "battle");
+      const shown = vm.battle.hand.map((c) => c.id),
+        runs = (ids: string[]) =>
+          ids.filter(
+            (id, n) => !n || b.cards[id].defId !== b.cards[ids[n - 1]].defId,
+          ).length,
+        kinds = new Set(drawn.map((id) => b.cards[id].defId)).size;
+      assert.deepEqual([...shown].sort(), [...drawn].sort());
+      assert.equal(runs(shown), kinds);
+      assert.deepEqual(b.hand, drawn);
+      if (runs(drawn) > kinds) split++;
+      ses = must(d, ses, { type: "endTurn" });
+    }
+  }
+  assert.ok(split > 0, "a drawn hand with separated copies was found");
+});
 test("a pending interception survives a JSON round trip", () => {
   let hit: Session | null = null,
     d = world(4);
