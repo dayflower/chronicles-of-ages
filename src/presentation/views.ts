@@ -274,6 +274,7 @@ export function fieldView(vm: FieldModel, ui: UiState, on: Handlers) {
       { class: `stage${ui.sheet ? " with-sheet" : ""}` },
       h("canvas", { "aria-hidden": "true" }),
       mapSvg(vm, on, mapFrame(vm.map, ui.sheet)),
+      h("div", { class: "clear" }),
       ui.sheet && placeSheet(vm, on),
     ),
     h(

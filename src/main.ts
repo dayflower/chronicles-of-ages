@@ -23,6 +23,7 @@ import {
   clampPan,
   enableGestures,
   type Pan,
+  spreadFrame,
   viewFrame,
 } from "./presentation/pan.ts";
 import { relationChart } from "./presentation/relations.ts";
@@ -613,6 +614,7 @@ let pan: Pan & { key: string } = { key: "", x: 0, y: 0, zoom: 1 };
 function showMap(canvas: HTMLCanvasElement, map: MapModel) {
   const frame = view.mapFrame(map, ui.sheet),
     svg = app.querySelector<SVGSVGElement>(".stage svg"),
+    clear = app.querySelector(".stage .clear"),
     key = [
       def.worldSeed,
       map.places.find((p) => p.here)?.id,
@@ -623,16 +625,24 @@ function showMap(canvas: HTMLCanvasElement, map: MapModel) {
     ].join();
   if (pan.key !== key) pan = { key, x: 0, y: 0, zoom: 1 };
   const draw = () => {
-    const shown = viewFrame(frame, pan);
+    const fitted = viewFrame(frame, pan),
+      shown = clear
+        ? spreadFrame(
+            fitted,
+            clear.getBoundingClientRect(),
+            canvas.getBoundingClientRect(),
+          )
+        : fitted;
     svg?.setAttribute("viewBox", `${shown.x} ${shown.y} ${shown.w} ${shown.h}`);
     paintTerrain(canvas, map, def.visual, shown);
   };
   draw();
-  if (!svg) return;
+  if (!svg || !clear) return;
   const whole = view.mapFrame(map, false); // zooming out ends at half the size where every known place fits
   let queued = false;
   enableGestures(
     svg,
+    clear,
     frame,
     Math.min(1, frame.w / whole.w, frame.h / whole.h) / 2,
     () => pan,

@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clampPan, movePan, viewFrame } from "../src/presentation/pan.ts";
+import {
+  clampPan,
+  movePan,
+  spreadFrame,
+  viewFrame,
+} from "../src/presentation/pan.ts";
 import type { MapModel } from "../src/simulation/project.ts";
 
 const map = {
@@ -46,4 +51,24 @@ test("zooming keeps the map point under the pointer in place and within limits",
   assert.deepEqual(under(after), under(before));
   assert.equal(movePan(before, scale, at, at, 100, 0.5).zoom, 4);
   assert.equal(movePan(before, scale, at, at, 0.01, 0.5).zoom, 0.5);
+});
+
+test("the map fills the stage while its frame stays in the part left free by the sheet", () => {
+  const frame = { x: 10, y: 20, w: 300, h: 200, font: 14 },
+    stage = { x: 0, y: 64, width: 1016, height: 400 },
+    clear = { x: 416, y: 64, width: 600, height: 400 }; // 2 px per map unit
+  assert.deepEqual(spreadFrame(frame, clear, stage), {
+    x: 10 - 208,
+    y: 20,
+    w: 508,
+    h: 200,
+    font: 14,
+  });
+  assert.deepEqual(spreadFrame(frame, stage, stage), {
+    x: 160 - 254,
+    y: 20,
+    w: 508,
+    h: 200,
+    font: 14,
+  });
 });

@@ -29,6 +29,20 @@ export function viewFrame(frame: MapFrame, pan: Pan): MapFrame {
   };
 }
 
+type Box = Pick<DOMRect, "x" | "y" | "width" | "height">;
+// Extends a frame fitted into the `clear` part of the stage to what the whole stage shows around it.
+export function spreadFrame(frame: MapFrame, clear: Box, stage: Box): MapFrame {
+  const scale = Math.min(clear.width / frame.w, clear.height / frame.h);
+  if (!(scale > 0)) return frame;
+  return {
+    ...frame,
+    x: frame.x + frame.w / 2 - (clear.x + clear.width / 2 - stage.x) / scale,
+    y: frame.y + frame.h / 2 - (clear.y + clear.height / 2 - stage.y) / scale,
+    w: stage.width / scale,
+    h: stage.height / scale,
+  };
+}
+
 // Limits the offset so that the centre of the view stays around the known places.
 export function clampPan(map: MapModel, frame: MapFrame, pan: Pan): Pan {
   const margin = MARGIN / Math.max(1, pan.zoom);
@@ -75,6 +89,7 @@ export function movePan(
 // Turns dragging, pinching and the wheel into the view the player asks for.
 export function enableGestures(
   svg: SVGSVGElement,
+  clear: Element,
   frame: MapFrame,
   minZoom: number,
   current: () => Pan,
@@ -84,9 +99,9 @@ export function enableGestures(
   let from = { at: { x: 0, y: 0 }, spread: 1, pan: current() },
     dragging = false;
   const measure = () => {
-    const box = svg.getBoundingClientRect();
+    const box = clear.getBoundingClientRect();
     return {
-      scale: Math.min(box.width / frame.w, box.height / frame.h), // same fit as the viewBox
+      scale: Math.min(box.width / frame.w, box.height / frame.h), // same fit as spreadFrame
       x: box.x + box.width / 2,
       y: box.y + box.height / 2,
     };

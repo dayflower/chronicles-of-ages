@@ -229,10 +229,14 @@ progress {
   stroke-width: 5px;
   stroke-linejoin: round;
 }
-.stage.with-sheet canvas,
-.stage.with-sheet svg {
+/* The part of the stage the place sheet leaves free; the map is centred on it but drawn everywhere. */
+.stage .clear {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.stage.with-sheet .clear {
   left: 416px;
-  width: calc(100% - 416px);
 }
 .field .stage svg {
   cursor: grab;
@@ -708,11 +712,9 @@ button.card:disabled {
     border-radius: 10px 10px 0 0;
     padding: 18px 16px max(18px, env(safe-area-inset-bottom));
   }
-  .stage.with-sheet canvas,
-  .stage.with-sheet svg {
+  .stage.with-sheet .clear {
     left: 0;
-    width: 100%;
-    height: 44%;
+    bottom: 56%;
   }
   .hud {
     display: grid;
