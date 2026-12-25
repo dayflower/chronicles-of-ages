@@ -948,6 +948,7 @@ export interface Change {
   hero?: string;
   via?: string | null;
   label?: string | null;
+  service?: Service;
 }
 export interface SessionEnding
   extends Omit<Ending, "plans" | "missing" | "discoverWhen" | "title"> {

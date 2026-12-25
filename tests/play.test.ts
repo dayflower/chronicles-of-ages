@@ -7,6 +7,7 @@ import {
   applyOp,
   asFacility,
   asPerson,
+  isFree,
   ofKind,
   siteOfPlace,
   to,
@@ -17,6 +18,7 @@ import { project } from "../src/simulation/project.ts";
 import {
   manualOffer,
   reduce,
+  situations,
   start,
   syncDeck,
 } from "../src/simulation/session.ts";
@@ -281,6 +283,51 @@ test("manual offers use the same acceptance rule", () => {
   assert.equal(manualOffer(s, d, a, { coin: -5, items: [] }).ok, false);
   s.S.ents[d.hero].props.coin = 60;
   assert.equal(manualOffer(s, d, a, { coin: 40, items: [] }).ok, true);
+});
+test("a friend hones one card as a favour, then always asks a rising price", () => {
+  const d = world(3);
+  let s = start(d, 1);
+  const here = siteOfPlace(s.S, d.hero),
+    q = present(
+      ofKind(s.S, "person").find((p) => p !== d.hero && isFree(s.S, p)),
+    );
+  s.S.ents[q].services = ["hone"];
+  assert.ok(d.frame.coin);
+  asPerson(s.S, q).drives.profit = 0.1;
+  applyOp(s.S, { op: "move", type: "at", from: q, to: here }, []);
+  applyOp(s.S, { op: "feel", from: q, to: d.hero, delta: 200 }, []);
+  s.pending = null;
+  s.queue = [];
+  s.S.ents[d.hero].props.coin = 500;
+  const offer = (ses: Session) => {
+    for (const event of situations(ses, d))
+      for (const a of event.actions)
+        if (a.special?.type === "hone" && a.means.with === q)
+          return { event: event.id, action: a };
+    throw new Error("nobody offers to hone");
+  };
+  const costs: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const { event, action } = offer(s),
+      before = s.S.ents[d.hero].props.coin ?? 0;
+    s = must(d, s, { type: "open", event });
+    s = must(d, s, { type: "act", action: action.id });
+    // Backing out of the choice must not use up the favour.
+    if (!i) {
+      s = must(d, s, { type: "choose", card: null });
+      s = must(d, s, { type: "open", event });
+      s = must(d, s, { type: "act", action: action.id });
+    }
+    s = must(d, s, { type: "choose", card: s.deck[i].id });
+    s = parseSave(JSON.stringify(toSave(d, s))).session;
+    costs.push(before - (s.S.ents[d.hero].props.coin ?? 0));
+  }
+  assert.equal(costs[0], 0);
+  assert.ok(costs[1] > 0);
+  assert.ok(costs[2] >= costs[1] && costs[3] > costs[1]);
+  s.S.ents[d.hero].props.coin = 0;
+  const { action } = offer(s);
+  assert.ok(action.disabled || action.ops.length, "never free again");
 });
 test("the laboratory edits a copy and re-evaluates dependents", () => {
   const d = world(2),

@@ -228,7 +228,10 @@ function gainCard(ses: Session, def: Definition, defId: string) {
 interface ChangeSpec
   extends Pick<ChangeDescription, "facility" | "loser">,
     Partial<
-      Pick<Change, "causedBy" | "enabledBy" | "motiveIds" | "public" | "label">
+      Pick<
+        Change,
+        "causedBy" | "enabledBy" | "motiveIds" | "public" | "label" | "service"
+      >
     > {
   actor: string;
   kind: ChangeKind;
@@ -329,6 +332,7 @@ function commitChange(
     place: site,
     seen: site === here || actor === hero,
     label: spec.label ?? null,
+    ...(spec.service ? { service: spec.service } : {}),
   };
   c.enabledBy = [...c.enabledBy, ...enablers(ses, spec)];
   ses.history.push(c);
@@ -865,6 +869,7 @@ export function reduce(
       ses.pending = null;
       const r = intervene(ses, def, {
         kind: "service",
+        service: P.purpose,
         target: P.with,
         ops,
         means: { type: "bargain" },

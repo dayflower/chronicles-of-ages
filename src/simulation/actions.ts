@@ -1293,13 +1293,12 @@ function paid(
   q: string,
   price: number,
   a: Pick<ActionDraft, "kind" | "target" | "special" | "label" | "card">,
+  least = 0, // share of the full price that goodwill cannot waive
 ): ActionDraft {
+  const full = price * (0.5 + asPerson(S, q).drives.profit);
   const need = Math.max(
     0,
-    Math.round(
-      price * (0.5 + asPerson(S, q).drives.profit) -
-        feels(S, q, def.hero) * 0.25,
-    ),
+    Math.round(Math.max(full * least, full - feels(S, q, def.hero) * 0.25)),
   );
   const o = cheapestOffer(S, def, q, need);
   return {
@@ -1323,6 +1322,11 @@ function services(
   ses: Session,
 ) {
   const place = host === q ? "" : `${nameOf(S, host)}で`;
+  // A friend may hone one card as a favour. After that each request to the same
+  // person costs more, and goodwill halves the price at most.
+  const honed = ses.history.filter(
+    (c) => c.actor === def.hero && c.service === "hone" && c.target === q,
+  ).length;
   return (ent(S, host).services ?? [])
     .filter(() => ses.deck.length > 0)
     .map((s) =>
@@ -1330,7 +1334,7 @@ function services(
         S,
         def,
         q,
-        s === "hone" ? 12 : 6,
+        s === "hone" ? 12 + 6 * honed : 6,
         s === "hone"
           ? {
               kind: "service",
@@ -1344,6 +1348,7 @@ function services(
               special: { type: "relinquish" },
               label: `${place}カードを1枚手放す`,
             },
+        s === "hone" && honed ? 0.5 : 0,
       ),
     );
 }
