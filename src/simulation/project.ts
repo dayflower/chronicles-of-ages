@@ -25,6 +25,7 @@ import {
 import {
   bondOf,
   capText,
+  changeText,
   endingText,
   frameOf,
   genderWord,
@@ -92,7 +93,15 @@ export type MapModel = ReturnType<typeof mapView>;
 export type PendingView = NonNullable<ReturnType<typeof pendingView>>;
 export type ActionModel = ReturnType<typeof actionView>;
 export type EndingModel = ReturnType<typeof endingViews>[number];
-export type BondModel = ReturnType<typeof bondViews>[number];
+export interface BondModel {
+  a: string;
+  b: string;
+  kind: NonNullable<ReturnType<typeof bondOf>>["kind"] | "slain" | "mourned";
+  label: string;
+  longing: string[];
+  strained: boolean;
+}
+export type DepartedModel = ReturnType<typeof departedViews>[number];
 export type ExitModel = ReturnType<typeof exits>[number];
 
 export function project(
@@ -163,6 +172,7 @@ function fieldModel(ses: Session, def: Definition, events: Subject[]) {
     here = siteOfPlace(S, hero),
     n = (id: string | null | undefined) => nameOf(S, id);
   const seen = new Set(ses.seen);
+  const departed = departedViews(S, def);
   const wants = H.values
     .filter((v) => !evaluate(S, v.desired) && v.importance >= 25)
     .sort((a, b) => b.importance - a.importance);
@@ -252,7 +262,11 @@ function fieldModel(ses: Session, def: Definition, events: Subject[]) {
           .filter((r) => seen.has(r.from))
           .map((r) => n(r.from)),
       })),
-    bonds: bondViews(S, hero, seen),
+    departed,
+    bonds: [
+      ...bondViews(S, hero, seen),
+      ...deathBonds(S, hero, seen, departed),
+    ],
     records: ofKind(S, "info")
       .filter((i) => known(S, i))
       .map((i) => ({
@@ -325,6 +339,69 @@ function bondViews(S: State, hero: string, seen: Set<string>) {
       return bond ? [{ a, b, ...bond }] : [];
     }),
   );
+}
+
+// People who died before the story began, once the hero has learned how. Each part appears only
+// when a known record tells it: a deed names the killer, a motive of revenge names the mourner.
+function departedViews(S: State, def: Definition) {
+  const records = ofKind(S, "info").filter((i) => known(S, i));
+  const motives = def.past.filter((h) =>
+    records.some(
+      (i) => asInfo(S, i).fact === "motive" && asInfo(S, i).change === h.id,
+    ),
+  );
+  return def.past.flatMap((h) => {
+    if (h.kind !== "slay" || !asPerson(S, h.target).historic) return [];
+    const deed = records.find(
+      (i) => asInfo(S, i).fact === "deed" && asInfo(S, i).change === h.id,
+    );
+    const mourners = motives.flatMap((m) =>
+      m.reason.type === "vengeance" && m.reason.who === h.target && m.actor
+        ? [m.actor]
+        : [],
+    );
+    const hidden = motives.some(
+      (m) => m.reason.type === "concealment" && m.reason.deed === h.id,
+    );
+    if (!deed && !mourners.length && !hidden) return [];
+    return [
+      {
+        id: h.target,
+        name: nameOf(S, h.target),
+        body: bodyWord(def, asPerson(S, h.target).sapient),
+        gender: genderWord(S, h.target),
+        look: lookOf(S, h.target),
+        account: [
+          deed ? infoText(S, def, deed) : sentence(changeText(S, def, h)),
+          ...mourners.map((m) =>
+            sentence(`${nameOf(S, m)}は、その死を恨みに思っていた`),
+          ),
+        ].join(""),
+        killer: h.actor,
+        mourners,
+      },
+    ];
+  });
+}
+function deathBonds(
+  S: State,
+  hero: string,
+  seen: Set<string>,
+  departed: DepartedModel[],
+): BondModel[] {
+  const shown = (p: string | null): p is string =>
+    p !== null && (p === hero || (seen.has(p) && !asPerson(S, p).historic));
+  return departed.flatMap((d) => {
+    const bond = (
+      a: string,
+      kind: "slain" | "mourned",
+      label: string,
+    ): BondModel => ({ a, b: d.id, kind, label, longing: [], strained: false });
+    return [
+      ...[d.killer].filter(shown).map((p) => bond(p, "slain", "命を奪った")),
+      ...d.mourners.filter(shown).map((p) => bond(p, "mourned", "悼む")),
+    ];
+  });
 }
 
 function exits(ses: Session, here: string, seen: Set<string>) {

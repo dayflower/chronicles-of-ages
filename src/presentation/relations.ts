@@ -1,4 +1,4 @@
-// Relationship chart: the hero in the middle, everyone met so far around, and the ties between them.
+// Relationship chart: the hero in the middle, everyone met so far and the known dead around, and the ties between them.
 
 import type { BondModel, FieldModel } from "../simulation/project.ts";
 import { h } from "./dom.ts";
@@ -95,7 +95,7 @@ export function relationChart(vm: FieldModel, width: number) {
   const rx = width / 2 - 52,
     ry = height / 2 - 60;
   const order = arrange(
-    vm.people.map((p) => p.id),
+    [...vm.people, ...vm.departed].map((p) => p.id),
     vm.bonds
       .filter((b) => b.a !== hero.id && b.b !== hero.id)
       .map((b) => [b.a, b.b]),
@@ -114,7 +114,7 @@ export function relationChart(vm: FieldModel, width: number) {
   const at = (id: string) => place(unit.get(id) ?? { x: 0, y: 0 });
 
   const halfName = (id: string) =>
-    ((id === hero.id ? hero : vm.people.find((p) => p.id === id))?.name
+    ([hero, ...vm.people, ...vm.departed].find((p) => p.id === id)?.name
       .length ?? 0) * 6.5;
 
   const feelings = vm.people
@@ -127,6 +127,7 @@ export function relationChart(vm: FieldModel, width: number) {
           d: `M${a.x} ${a.y}L${centre.x} ${centre.y}`,
         }),
         name: `feeling ${p.tone}`,
+        quiet: false,
         label: null,
       };
     });
@@ -148,6 +149,8 @@ export function relationChart(vm: FieldModel, width: number) {
     const c = { x: 2 * m.x - (a.x + b.x) / 2, y: 2 * m.y - (a.y + b.y) / 2 };
     return {
       ends: [bond.a, bond.b],
+      // The legend explains these lines; words appear only on request, to keep names readable.
+      quiet: bond.kind === "slain" || bond.kind === "mourned",
       name: `tie ${bond.kind}${bond.strained ? " strained" : ""}`,
       el: h(
         "g",
@@ -173,6 +176,7 @@ export function relationChart(vm: FieldModel, width: number) {
       name: hero.name,
       look: hero.look,
       alive: true,
+      scale: 1,
       title: `${hero.role}の${hero.name}（あなた）`,
       facts: [hero.body, hero.gender, ...hero.ties],
       state: "",
@@ -182,9 +186,20 @@ export function relationChart(vm: FieldModel, width: number) {
       name: p.name,
       look: p.look,
       alive: p.alive,
+      scale: 1,
       title: `${p.role}の${p.name}`,
       facts: [p.body, p.gender, ...p.office, ...p.ties],
       state: p.alive ? p.feeling : "もうこの世にいない",
+    })),
+    ...vm.departed.map((p) => ({
+      id: p.id,
+      name: p.name,
+      look: p.look,
+      alive: false,
+      scale: 0.8,
+      title: p.name,
+      facts: ["故人", p.body, p.gender],
+      state: p.account,
     })),
   ];
   let chosen: string | null = null;
@@ -211,7 +226,12 @@ export function relationChart(vm: FieldModel, width: number) {
       },
       h(
         "g",
-        { class: `portrait${tone.class}`, style: tone.style },
+        {
+          class: `portrait${tone.class}`,
+          style: tone.style,
+          transform: `scale(${p.scale})`,
+        },
+        h("rect", { class: "backing", ...FRAME }),
         h("rect", { class: "card-face", ...FRAME }),
         h(
           "g",
@@ -224,7 +244,7 @@ export function relationChart(vm: FieldModel, width: number) {
         "text",
         {
           x: Math.min(width - half, Math.max(half, x)) - x,
-          y: CARD.h / 2 + 15,
+          y: (CARD.h / 2) * p.scale + 15,
           "text-anchor": "middle",
           "font-size": 13,
         },
@@ -242,7 +262,10 @@ export function relationChart(vm: FieldModel, width: number) {
       if (mine) for (const e of l.ends) near.add(e);
       const fade = id !== null && !mine ? " faint" : "";
       l.el.setAttribute("class", `${l.name}${fade}`);
-      l.label?.setAttribute("class", `label${fade}`);
+      l.label?.setAttribute(
+        "class",
+        `label${fade}${l.quiet && !mine ? " quiet" : ""}`,
+      );
     }
     for (const n of nodes) {
       n.el.setAttribute(
@@ -306,5 +329,13 @@ export function relationChart(vm: FieldModel, width: number) {
       key("feeling even", "様子見"),
       key("feeling bad", "警戒・敵意"),
     ),
+    vm.departed.length > 0 &&
+      h(
+        "div",
+        { class: "legend small dim" },
+        h("span", {}, "故人との関わり"),
+        key("tie slain", "命を奪った"),
+        key("tie mourned", "悼む"),
+      ),
   );
 }

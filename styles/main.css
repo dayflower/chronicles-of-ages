@@ -569,6 +569,15 @@ progress {
   stroke: var(--dim);
   stroke-dasharray: 10 6;
 }
+.relations .tie.slain {
+  stroke: var(--bad);
+  stroke-width: 2;
+}
+.relations .tie.mourned {
+  stroke: var(--dim);
+  stroke-width: 2;
+  stroke-dasharray: 2 4;
+}
 .relations .tie.strained {
   stroke: var(--bad);
 }
@@ -586,6 +595,9 @@ progress {
 }
 .relations .label {
   pointer-events: none;
+}
+.relations .quiet {
+  display: none;
 }
 .portrait .card-face {
   fill: oklch(var(--card-l) 0.045 var(--hue));
@@ -606,7 +618,12 @@ progress {
   stroke: var(--ink);
   stroke-width: 4;
 }
-.relations .dead {
+.relations .backing {
+  fill: var(--panel);
+}
+.relations .dead .card-face,
+.relations .dead .portrait > g,
+.relations .dead text {
   opacity: 0.55;
 }
 .relations svg .faint {

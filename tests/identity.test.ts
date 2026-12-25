@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { canonical } from "../src/core/rng.ts";
 import {
+  asInfo,
   asPerson,
   cloneState,
   feels,
@@ -203,4 +204,56 @@ test("the chart keeps related people next to each other", () => {
   };
   assert.deepEqual([gap("a", "d"), gap("d", "b"), gap("c", "f")], [1, 1, 1]);
   assert.deepEqual(arrange([], []), []);
+});
+
+test("the long dead appear only as far as known records tell", () => {
+  const kinds = new Set<string>();
+  for (let seed = 0; seed < 12; seed++) {
+    const d = world(seed),
+      s = start(d, 1);
+    const view = (known: string[]) => {
+      const S = cloneState(s.S);
+      for (const i of ofKind(S, "info")) {
+        const e = asInfo(S, i);
+        e.props.discovered = known.includes(i);
+        e.props.public = false;
+      }
+      const vm = project({ ...s, S, seen: ofKind(S, "person") }, d);
+      assert.ok(vm.mode === "field");
+      assert.ok(!vm.people.some((p) => asPerson(S, p.id).historic));
+      return vm;
+    };
+    assert.deepEqual(view([]).departed, []);
+    for (const i of ofKind(s.S, "info")) {
+      const e = asInfo(s.S, i),
+        h = d.past.find((x) => x.id === e.change);
+      const vm = view([i]),
+        bonds = vm.bonds.filter((b) =>
+          vm.departed.some((p) => p.id === b.a || p.id === b.b),
+        );
+      if (e.fact === "deed" && h?.kind === "slay") {
+        kinds.add("deed");
+        assert.deepEqual(
+          vm.departed.map((p) => p.id),
+          [h.target],
+        );
+        // The deed alone must not hint at who bears a grudge for it.
+        assert.deepEqual(
+          bonds.map((b) => [b.a, b.kind]),
+          [[h.actor, "slain"]],
+        );
+      } else if (e.fact === "motive" && h?.reason.type === "vengeance") {
+        kinds.add("motive");
+        assert.deepEqual(
+          bonds.map((b) => [b.a, b.kind]),
+          [
+            [h.reason.by, "slain"],
+            [h.actor, "mourned"],
+          ],
+        );
+      } else if (!(e.fact === "motive" && h?.reason.type === "concealment"))
+        assert.deepEqual(vm.departed, []);
+    }
+  }
+  assert.deepEqual([...kinds].sort(), ["deed", "motive"]);
 });

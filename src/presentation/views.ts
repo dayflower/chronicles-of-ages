@@ -806,7 +806,8 @@ const peoplePane = (vm: FieldModel, on: Handlers) => [
     "div",
     { class: "row" },
     h("h2", { class: "grow" }, "出会った人々"),
-    vm.people.length > 0 && h("button", { onclick: on.relations }, "相関図"),
+    vm.people.length + vm.departed.length > 0 &&
+      h("button", { onclick: on.relations }, "相関図"),
   ),
   h(
     "div",
@@ -836,6 +837,30 @@ const peoplePane = (vm: FieldModel, on: Handlers) => [
       ),
     ),
   ),
+  vm.departed.length > 0 &&
+    h(
+      "section",
+      {},
+      h("h2", {}, "故人"),
+      vm.departed.map((p) =>
+        h(
+          "div",
+          { class: "entry person" },
+          portrait(vm.seeds.w, p.look, p.name, true),
+          h(
+            "div",
+            {},
+            h("strong", {}, p.name),
+            h(
+              "span",
+              { class: "small dim" },
+              [p.body, p.gender].filter(Boolean).join("／"),
+            ),
+            h("span", { class: "small" }, p.account),
+          ),
+        ),
+      ),
+    ),
 ];
 const logPane = (vm: FieldModel) => [
   h(
