@@ -389,6 +389,12 @@ function showMenu() {
       "メニュー",
       [
         h(
+          "div",
+          { class: "masthead" },
+          h("p", { class: "brand" }, def.title),
+          h("p", { class: "dim" }, def.subtitle),
+        ),
+        h(
           "p",
           {},
           `世界シード ${def.worldSeed}`,

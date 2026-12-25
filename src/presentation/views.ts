@@ -285,7 +285,12 @@ export function fieldView(vm: FieldModel, ui: UiState, on: Handlers) {
     h(
       "header",
       { class: "bar" },
-      h("h1", {}, vm.subtitle),
+      h(
+        "div",
+        { class: "names" },
+        h("span", { class: "brand" }, vm.title),
+        h("h1", {}, vm.subtitle),
+      ),
       h(
         "p",
         { class: "goal" },
