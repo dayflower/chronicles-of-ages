@@ -45,9 +45,6 @@ button {
   min-height: 44px;
   touch-action: manipulation;
 }
-button:hover:not(:disabled) {
-  border-color: var(--accent);
-}
 button:focus-visible,
 input:focus-visible,
 [tabindex]:focus-visible {
@@ -282,25 +279,11 @@ progress {
 .stage.with-sheet .clear {
   left: 416px;
 }
-.field .stage svg {
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
 .node {
   cursor: pointer;
 }
 .node:focus {
   outline: none;
-}
-.node:focus-visible .ring {
-  stroke: var(--ink);
-  stroke-width: 4;
-}
-.field .stage svg.dragging,
-.field .stage svg.dragging .node {
-  cursor: grabbing;
 }
 .side {
   border-left: 1px solid var(--line);
@@ -509,9 +492,6 @@ progress {
   gap: 6px;
   align-items: stretch;
 }
-.option > button:first-child {
-  flex: 1;
-}
 .trade {
   border: 1px solid var(--line);
   border-radius: var(--r);
@@ -688,6 +668,28 @@ button.card:disabled {
 .epilogue section {
   display: grid;
   gap: 12px;
+}
+
+/* More specific rules and interaction states, kept after the component rules */
+.option > button:first-child {
+  flex: 1;
+}
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.field .stage svg {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.node:focus-visible .ring {
+  stroke: var(--ink);
+  stroke-width: 4;
+}
+.field .stage svg.dragging,
+.field .stage svg.dragging .node {
+  cursor: grabbing;
 }
 
 @media (max-width: 860px) {
