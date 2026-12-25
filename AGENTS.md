@@ -45,7 +45,7 @@ Before finishing a change, run `npm test`, `npm run typecheck` and `npm run lint
 | `src/presentation/avatar/` | Silhouette engine, ported from silhouette-lab. Keeps its line layout; Biome skips it  |
 | `src/persistence/`         | Saves                                                                                 |
 | `src/worker/`              | Background generation                                                                 |
-| `src/debug/`               | Laboratory (`debug.html`)                                                             |
+| `src/debug/`               | Laboratory (`debug.html`), listening room for the music (`bgm.html`, dev server only) |
 | `tests/`, `tools/`         | Tests, and the seed statistics tool                                                   |
 
 The entry points are:

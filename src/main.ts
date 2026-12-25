@@ -16,9 +16,10 @@ import {
   writeSlot,
 } from "./persistence/storage.ts";
 import { paintTerrain } from "./presentation/art.ts";
-import { cue, setMuted, setVoice, unlock } from "./presentation/audio.ts";
+import { cue, setVoice, unlock } from "./presentation/audio.ts";
 import { h } from "./presentation/dom.ts";
 import { hosted, saveFile } from "./presentation/host.ts";
+import { playMusic, sceneOf } from "./presentation/music.ts";
 import {
   clampPan,
   enableGestures,
@@ -28,6 +29,7 @@ import {
 } from "./presentation/pan.ts";
 import { reel } from "./presentation/reel.ts";
 import { relationChart } from "./presentation/relations.ts";
+import { loadSound, soundButton, soundPanel } from "./presentation/sound.ts";
 import { applyTheme, clearTheme } from "./presentation/theme.ts";
 import * as view from "./presentation/views.ts";
 import { type MapModel, project } from "./simulation/project.ts";
@@ -59,7 +61,6 @@ const ui: view.UiState = {
   side: false,
   sheet: true,
   trade: null,
-  muted: false,
 };
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -267,6 +268,7 @@ const on: view.Handlers = {
   title: toTitle,
   another: () => generateWorld(newSeed(), null),
   menu: () => showMenu(),
+  sound: () => showSound(),
   relations: () => showRelations(),
   toast,
   tab: (k) => {
@@ -405,6 +407,14 @@ function showRelations() {
   };
   render();
 }
+function showSound() {
+  const button = () => app.querySelector(".bar .speaker, .ending-end .speaker");
+  // Only the icon behind the panel changes; drawing everything again would interrupt the slider.
+  const changed = () => button()?.replaceWith(soundButton(on.sound));
+  overlay = () =>
+    view.dropdown("音量", soundPanel(changed), button(), closeOverlay);
+  render();
+}
 function showMenu() {
   const link = `${location.origin}${location.pathname}${shareHash({ v: def.version, w: def.worldSeed, p: ses.playSeed })}`;
   overlay = () =>
@@ -490,18 +500,6 @@ function showMenu() {
                 ),
             },
             "世界シードだけ変える",
-          ),
-          h(
-            "button",
-            {
-              "aria-pressed": String(ui.muted),
-              onclick: () => {
-                ui.muted = !ui.muted;
-                setMuted(ui.muted);
-                render();
-              },
-            },
-            ui.muted ? "音を出す" : "音を消す",
           ),
           h(
             "button",
@@ -688,6 +686,8 @@ function showMap(canvas: HTMLCanvasElement, map: MapModel) {
   );
 }
 function render() {
+  if (screen === "game") playMusic(def, sceneOf(ses));
+  else playMusic(null, null);
   if (closing) {
     // Putting the same element back would restart its fades.
     if (app.childNodes[0] !== closing) app.replaceChildren(closing);
@@ -766,6 +766,7 @@ addEventListener("keydown", (e) => {
   if (e.key === "Escape" && overlay) closeOverlay();
 });
 
+loadSound();
 (async () => {
   const shared = parseShare(location.hash);
   await refreshSlots();

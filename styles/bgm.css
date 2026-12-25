@@ -1,0 +1,64 @@
+.listen {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 16px;
+  display: grid;
+  gap: 18px;
+}
+.listen h1,
+.listen h2,
+.listen p {
+  margin: 0;
+}
+.listen h1 {
+  font: 1.4rem var(--serif);
+}
+.listen h2 {
+  font-size: 0.9rem;
+  color: var(--dim);
+}
+.listen section {
+  display: grid;
+  gap: 8px;
+}
+.listen .picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.listen input[type="text"] {
+  width: 9em;
+  min-height: 44px;
+  padding: 0 0.7em;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.listen button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.listen label.level {
+  display: grid;
+  grid-template-columns: 9em 1fr;
+  gap: 12px;
+  align-items: center;
+  min-height: 36px;
+}
+.listen input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.listen .facts {
+  color: var(--dim);
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+.listen select {
+  min-height: 44px;
+  padding: 0 0.7em;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}

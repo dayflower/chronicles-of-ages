@@ -1,19 +1,21 @@
 // World-specific tones. The context starts only after a user gesture.
 import type { Voice } from "../types.ts";
+import { startMusic } from "./music.ts";
 
 let ctx: AudioContext | null = null,
   voice: Voice | null = null,
-  muted = false;
+  volume = 1;
 export const setVoice = (a: Voice) => {
   voice = a;
 };
-export const setMuted = (m: boolean) => {
-  muted = m;
+export const setCueVolume = (v: number) => {
+  volume = v;
 };
 export function unlock() {
   if (!ctx && "AudioContext" in globalThis) {
     try {
       ctx = new AudioContext();
+      startMusic(ctx);
     } catch {
       ctx = null;
     }
@@ -49,7 +51,7 @@ const CUES: Record<CueName, Tone[]> = {
   error: [[1, 0, 0.4, -12]],
 };
 export function cue(name: CueName) {
-  if (!ctx || !voice || muted) return;
+  if (!ctx || !voice || !volume) return;
   for (const [step, delay, length, shift = 0] of CUES[name]) {
     const o = ctx.createOscillator(),
       g = ctx.createGain(),
@@ -59,7 +61,7 @@ export function cue(name: CueName) {
       voice.root * 2 ** ((voice.scale[step] + shift + 12) / 12);
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(
-      ["square", "sawtooth"].includes(voice.wave) ? 0.035 : 0.085,
+      volume * (["square", "sawtooth"].includes(voice.wave) ? 0.15 : 0.21),
       t + voice.attack,
     );
     g.gain.exponentialRampToValueAtTime(

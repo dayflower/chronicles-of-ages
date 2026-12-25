@@ -351,6 +351,37 @@ progress {
   border-bottom: 1px solid var(--line);
   min-width: 0;
 }
+.speaker {
+  flex: none;
+  width: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.speaker svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.speaker .body {
+  fill: currentColor;
+  stroke-linejoin: round;
+}
+.volume {
+  display: grid;
+  grid-template-columns: 44px 4em 1fr;
+  gap: 12px;
+  align-items: center;
+}
+.volume input {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  accent-color: var(--accent);
+}
 .bar h1 {
   font-size: 1.1rem;
   white-space: nowrap;
@@ -656,6 +687,41 @@ progress {
 }
 .dialog h2 {
   font-size: 1.35rem;
+}
+.veil.drop {
+  background: transparent;
+  place-items: start end;
+  padding: var(--edge) var(--right) 8px 8px;
+}
+.veil.drop.up {
+  place-items: end;
+  padding: 8px var(--right) var(--edge) 8px;
+}
+.drop .dialog {
+  width: min(var(--width), 100%);
+  max-height: 100%;
+  --pad: 16px;
+  gap: 8px;
+  box-shadow: 0 8px 28px #0009;
+  transform-origin: top right;
+  animation: drop 0.14s ease-out;
+}
+.drop.up .dialog {
+  transform-origin: bottom right;
+}
+.drop .dialog h2 {
+  font-size: 1.1rem;
+}
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drop .dialog {
+    animation: none;
+  }
 }
 .prose {
   font-family: var(--serif);

@@ -17,6 +17,7 @@ import type { Failure, MeansType, Offer } from "../types.ts";
 import { elapsed, icon, meteor, routeBend, starChart } from "./art.ts";
 import { type Attrs, type Children, h } from "./dom.ts";
 import { figure, portrait } from "./figure.ts";
+import { soundButton } from "./sound.ts";
 
 export type TabName = "goal" | "deck" | "items" | "people" | "log";
 export interface UiState {
@@ -24,7 +25,6 @@ export interface UiState {
   side: boolean;
   sheet: boolean;
   trade: string | null;
-  muted: boolean;
 }
 export interface MapFrame {
   x: number;
@@ -48,6 +48,7 @@ export interface Handlers extends MapHandlers {
   title(): void;
   another(): void;
   menu(): void;
+  sound(): void;
   toast(text: string): void;
   tab(name: TabName | null): void;
   relations(): void;
@@ -349,6 +350,7 @@ export function fieldView(vm: FieldModel, ui: UiState, on: Handlers) {
           : "行く末は、あなたの手に委ねられている",
       ),
       vm.hero.coin && h("span", {}, `${vm.hero.coin.name} ${vm.hero.coin.n}`),
+      soundButton(on.sound),
       h("button", { onclick: on.menu }, "メニュー"),
     ),
     h(
@@ -1252,6 +1254,7 @@ export function battleView(vm: BattleModel, on: Handlers) {
         { class: "goal" },
         `${b.turn}ターン目${b.foe.weakened ? "　相手は本調子ではない" : ""}`,
       ),
+      soundButton(on.sound),
       h("button", { onclick: on.menu }, "メニュー"),
     ),
     h(
@@ -1437,10 +1440,11 @@ export function epilogueView(vm: EpilogueModel, on: Handlers) {
       : h("button", { onclick: on.disclose }, "世界のすべてを明かす"),
     h(
       "div",
-      { class: "row" },
+      { class: "row ending-end" },
       h("button", { class: "primary", onclick: on.title }, "タイトルへ"),
       h("button", { onclick: on.replay }, "結末をもう一度見る"),
       h("button", { onclick: on.menu }, "シードと保存"),
+      soundButton(on.sound),
     ),
   );
 }
@@ -1466,4 +1470,32 @@ export function modal(title: string, kids: Children[], onclose: () => void) {
       ...kids,
     ),
   );
+}
+const DROP = 360, // width of a dropped panel
+  GAP = 8; // from the button and the edges of the window
+// A small panel hanging from a button, right edges in line. It slides over when the window is too narrow
+// and opens upwards when the button sits low.
+export function dropdown(
+  title: string,
+  kids: Children[],
+  from: Element | null,
+  onclose: () => void,
+) {
+  const box = modal(title, kids, onclose),
+    at = from?.getBoundingClientRect();
+  if (!at) return box;
+  const width = document.documentElement.clientWidth,
+    head = from?.closest(".bar")?.getBoundingClientRect(),
+    up = at.top > innerHeight * 0.6;
+  box.setAttribute("class", `veil drop${up ? " up" : ""}`);
+  box.style.setProperty("--width", `${DROP}px`);
+  box.style.setProperty(
+    "--right",
+    `${Math.max(GAP, Math.min(width - at.right, width - DROP - GAP))}px`,
+  );
+  box.style.setProperty(
+    "--edge",
+    `${GAP + (up ? innerHeight - at.top : (head ?? at).bottom)}px`,
+  );
+  return box;
 }
