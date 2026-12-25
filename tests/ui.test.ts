@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { stream } from "../src/core/rng.ts";
+import { reel } from "../src/presentation/reel.ts";
+import type { EpilogueModel } from "../src/simulation/project.ts";
 
 type Listener = (e: object) => unknown;
 class Node {
@@ -264,4 +266,72 @@ test("the whole interface can be driven from the title into play, menus and comb
   }
   for (const k of ["battle", "dialog", "trade", "sheet", "hand"])
     assert.ok(seen.has(k), k);
+});
+
+test("the closing sequence turns its pages by itself, on request, and can be skipped", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const person = (name: string, bond: number) => ({
+    id: `pe${bond}`,
+    name,
+    bond,
+    alive: bond > 0,
+    look: { id: `pe${bond}`, sapient: "human" },
+    text: `${name}の話`,
+  });
+  const vm = {
+    seeds: { w: 1, p: 1 },
+    epilogue: {
+      title: "結びの一文",
+      people: [person("親友", 90), person("他人", 0)],
+      places: [
+        ...Array.from({ length: 6 }, (_, i) => ({
+          name: `土地${i}`,
+          notable: true,
+          text: "話",
+        })),
+        { name: "静かな土地", notable: false, text: "変わらぬ景色が残った。" },
+      ],
+    },
+  } as unknown as EpilogueModel;
+  let ended = 0;
+  const open = () =>
+    reel(vm, () => {
+      ended++;
+    }) as unknown as Element;
+  const text = (e: Element) => e.querySelector(".reel-stage")?.textContent;
+  const tap = (e: Element) => e.on.click({});
+
+  const tapped = open(),
+    read = [text(tapped)];
+  for (let i = 0; i < 4; i++) {
+    tap(tapped);
+    tap(tapped); // the second one cuts the fade short
+    read.push(text(tapped));
+  }
+  assert.deepEqual(read, [
+    "結びの一文",
+    "他人の話",
+    "親友の話",
+    "その後の世界土地0話土地1話土地2話",
+    "その後の世界土地3話土地4話土地5話",
+  ]);
+  assert.equal(ended, 0);
+  tap(tapped);
+  tap(tapped);
+  assert.equal(ended, 1);
+  tap(tapped);
+  assert.equal(ended, 1, "it ends only once");
+
+  const left = open();
+  for (let i = 0; i < 300; i++) t.mock.timers.tick(100);
+  assert.equal(ended, 2, "it plays without any input");
+  assert.ok(left);
+
+  const skipped = open(),
+    button = skipped.querySelector("button");
+  assert.ok(button);
+  button.on.click({ stopPropagation() {} });
+  assert.equal(ended, 3);
+  for (let i = 0; i < 300; i++) t.mock.timers.tick(100);
+  assert.equal(ended, 3, "nothing keeps running after a skip");
 });

@@ -81,7 +81,7 @@ export type EpilogueModel = Omit<
 > & {
   mode: "epilogue";
   pending: null;
-  epilogue: ReturnType<typeof epilogue>;
+  epilogue: ReturnType<typeof epilogueView>;
   disclosure: ReturnType<typeof disclosure> | null;
 };
 export type ViewModel = BattleModel | FieldModel | EpilogueModel;
@@ -110,10 +110,17 @@ export function project(
     return {
       ...view,
       mode: "epilogue",
-      epilogue: epilogue(ses, def),
+      epilogue: epilogueView(ses, def),
       disclosure: viewer.disclose ? disclosure(ses, def) : null,
     };
   return { ...view, mode: "field", pending: pendingView(ses, def, events) };
+}
+function epilogueView(ses: Session, def: Definition) {
+  const e = epilogue(ses, def);
+  return {
+    ...e,
+    people: e.people.map((p) => ({ ...p, look: lookOf(ses.S, p.id) })),
+  };
 }
 function fieldModel(ses: Session, def: Definition, events: Situation[]) {
   const S = ses.S,

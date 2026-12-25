@@ -26,6 +26,7 @@ import {
   spreadFrame,
   viewFrame,
 } from "./presentation/pan.ts";
+import { reel } from "./presentation/reel.ts";
 import { relationChart } from "./presentation/relations.ts";
 import { applyTheme, clearTheme } from "./presentation/theme.ts";
 import * as view from "./presentation/views.ts";
@@ -47,7 +48,8 @@ let screen: Screen = "title",
   slots: Awaited<ReturnType<typeof listSlots>> = {},
   storageOk = true,
   overlay: (() => HTMLElement) | null = null,
-  disclose = false;
+  disclose = false,
+  closing: HTMLElement | null = null; // the closing sequence while it runs
 let titleModel: Omit<view.TitleModel, "canResume" | "sky"> = {},
   sky = newSeed(), // stays the same until the title screen is opened again
   loading: view.LoadingModel = { w: 0, progress: 0, label: "" },
@@ -154,6 +156,7 @@ function enter() {
   playing = true;
   overlay = null;
   disclose = false;
+  closing = null;
   Object.assign(ui, { tab: "goal", side: false, sheet: true, trade: null });
   applyTheme(def.visual);
   setVoice(def.audio);
@@ -230,8 +233,22 @@ function send(cmd: Command) {
   )
     autosave();
   if (ses.notice) toast(ses.notice);
-  render();
+  if (ses.over && !before.over) playClosing();
+  else render();
   return true;
+}
+// Plays only right after the ending or on request; a loaded save opens the last page.
+function playClosing() {
+  const vm = project(ses, def);
+  if (vm.mode !== "epilogue") return;
+  const mine = reel(vm, () => {
+    if (closing !== mine) return;
+    closing = null;
+    render();
+  });
+  closing = mine;
+  render();
+  mine.focus({ preventScroll: true });
 }
 const on: view.Handlers = {
   begin,
@@ -310,6 +327,7 @@ const on: view.Handlers = {
     disclose = true;
     render();
   },
+  replay: playClosing,
 };
 function open(raw: unknown) {
   const s = parseSave(raw);
@@ -669,6 +687,11 @@ function showMap(canvas: HTMLCanvasElement, map: MapModel) {
   );
 }
 function render() {
+  if (closing) {
+    // Putting the same element back would restart its fades.
+    if (app.childNodes[0] !== closing) app.replaceChildren(closing);
+    return;
+  }
   const focus = document.activeElement?.closest?.(".pane")
     ? app.querySelector(".pane")?.scrollTop
     : null;

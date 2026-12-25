@@ -840,6 +840,71 @@ button.card:disabled {
   gap: 12px;
 }
 
+/* Closing sequence, before the last page */
+.reel {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  background: var(--bg);
+  outline: none;
+  cursor: pointer;
+}
+.reel-stage {
+  display: grid;
+  overflow-y: auto;
+  padding: 32px 24px 8px;
+}
+.reel-page {
+  margin: auto;
+  width: 100%;
+  max-width: 34em;
+  display: grid;
+  gap: 24px;
+  justify-items: center;
+  opacity: 0;
+  transition: opacity 0.9s ease;
+}
+.reel-page.on {
+  opacity: 1;
+}
+.reel-page h1 {
+  font-size: clamp(1.6rem, 6vw, 2.6rem);
+  line-height: 1.7;
+  text-align: center;
+  text-wrap: balance;
+  word-break: auto-phrase; /* breaks between Japanese phrases where supported */
+}
+.reel-page.of-ending {
+  max-width: 46em;
+}
+.reel-page.of-places {
+  gap: 18px;
+}
+.reel-page.of-places p {
+  width: 100%;
+  display: grid;
+}
+.reel-page .sitter {
+  width: min(260px, 60vw, 40dvh);
+  /* Busts are cut off at the bottom; let them sink into the dark. */
+  mask-image: linear-gradient(#000 70%, transparent);
+}
+.reel-page .sitter .figure {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.reel-page .dead {
+  opacity: 0.45;
+}
+.reel > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 20px max(12px, env(safe-area-inset-bottom));
+}
+
 /* More specific rules and interaction states, kept after the component rules */
 .option > button:first-child {
   flex: 1;

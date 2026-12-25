@@ -41,10 +41,20 @@ export function epilogue(ses: Session, def: Definition) {
   const people = ofKind(S, "person")
     .filter((p) => p !== hero && !ent(S, p).historic && ses.seen.includes(p))
     .map((p) => {
-      const name = withRole(S, p);
-      if (!alive(S, p))
-        return {
+      const name = withRole(S, p),
+        who = {
+          id: p,
           name: n(p),
+          alive: alive(S, p),
+          // How much the two meant to each other, for better or worse.
+          bond:
+            Math.abs(feels(S, p, hero)) +
+            Math.abs(feels(S, hero, p)) +
+            (one(S, "accompanies", p) === hero ? 100 : 0),
+        };
+      if (!who.alive)
+        return {
+          ...who,
           text: `${name}は、この出来事の中で命を落とした。${n(hero)}はその名を忘れなかった。`,
         };
       const lines: string[] = [];
@@ -76,7 +86,7 @@ export function epilogue(ses: Session, def: Definition) {
         lines.push(`${n(hero)}の話をするときは、いつも笑っていたという`);
       else if (feels(S, p, hero) <= -40)
         lines.push(`${n(hero)}の名を聞くと、今も顔を背ける`);
-      return { name: n(p), text: lines.map(sentence).join("") };
+      return { ...who, text: lines.map(sentence).join("") };
     });
   const places = ofKind(S, "place")
     .filter((p) => ses.visited.includes(p))
@@ -100,6 +110,7 @@ export function epilogue(ses: Session, def: Definition) {
       ];
       return {
         name: n(p),
+        notable: l.length > 0, // there is something to tell besides the unchanged view
         text: l.length ? l.map(sentence).join("") : "変わらぬ景色が残った。",
       };
     });

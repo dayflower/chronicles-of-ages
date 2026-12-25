@@ -67,6 +67,7 @@ export interface Handlers extends MapHandlers {
   retreat(): void;
   finalize(ending: EndingModel): void;
   disclose(): void;
+  replay(): void;
 }
 export interface TitleModel {
   sky: number; // picks the star chart while no world seed is entered
@@ -1240,12 +1241,19 @@ export function epilogueView(vm: EpilogueModel, on: Handlers) {
       "section",
       {},
       h("h2", {}, "人々のその後"),
-      e.people.map((p) => h("p", { class: "prose" }, p.text)),
+      e.people.map((p) =>
+        h(
+          "div",
+          { class: "person" },
+          portrait(vm.seeds.w, p.look, p.name, !p.alive),
+          h("p", { class: "prose" }, p.text),
+        ),
+      ),
     ),
     h(
       "section",
       {},
-      h("h2", {}, "土地のその後"),
+      h("h2", {}, "その後の世界"),
       e.places.map((p) => h("p", {}, h("strong", {}, p.name), `　${p.text}`)),
     ),
     h(
@@ -1304,6 +1312,7 @@ export function epilogueView(vm: EpilogueModel, on: Handlers) {
       "div",
       { class: "row" },
       h("button", { class: "primary", onclick: on.title }, "タイトルへ"),
+      h("button", { onclick: on.replay }, "結末をもう一度見る"),
       h("button", { onclick: on.menu }, "シードと保存"),
     ),
   );

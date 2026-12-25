@@ -272,6 +272,10 @@ test("several satisfied endings wait for the player, and the chosen one is final
     plain = project(end, d);
   assert.ok(v.mode === "epilogue" && plain.mode === "epilogue");
   assert.ok(v.epilogue.people.length && v.disclosure?.past.length);
+  for (const p of v.epilogue.people) {
+    assert.equal(p.look.id, p.id);
+    assert.ok(Number.isFinite(p.bond));
+  }
   assert.ok(plain.disclosure === null);
 });
 test("manual offers use the same acceptance rule", () => {
