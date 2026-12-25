@@ -38,6 +38,9 @@ class Element extends Node {
   setAttribute(k: string, v: unknown) {
     this.attrs[k] = String(v);
   }
+  getAttribute(k: string) {
+    return this.attrs[k] ?? null;
+  }
   addEventListener(k: string, f: Listener) {
     this.on[k] = f;
   }
@@ -180,11 +183,12 @@ test("the whole interface can be driven from the title into play, menus and comb
     assert.ok(b, t);
     return b;
   };
-  const portraits = () => app.querySelectorAll(".portrait");
+  const pane = () => app.querySelector(".pane") as Element;
+  const portraits = () => pane().querySelectorAll(".portrait");
   assert.equal(portraits().length, 1, "the hero heads the goal tab");
   const hero = portraits()[0].querySelector("path")?.attrs.d;
   press(named("人物"));
-  const met = app.querySelectorAll(".person").length;
+  const met = pane().querySelectorAll(".person").length;
   assert.ok(met > 0);
   assert.equal(portraits().length, met);
   const faces = portraits().map((p) => p.querySelector("path")?.attrs.d);

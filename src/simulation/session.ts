@@ -55,7 +55,7 @@ import type {
   SessionEnding,
   Special,
 } from "../types.ts";
-import { itemWorth, known, situations } from "./actions.ts";
+import { choices, itemWorth, known, situations, subjects } from "./actions.ts";
 import { encounterActions, startEncounter } from "./encounters.ts";
 import { bestReaction } from "./reactions.ts";
 
@@ -117,7 +117,7 @@ export function start(def: Definition, playSeed: number): Session {
   observe(ses, def);
   refreshEndings(ses, def, null);
   const first = situations(ses, def)[0];
-  if (first) ses.pending = { type: "event", event: first.id, intro: true };
+  if (first) ses.pending = { type: "event", target: first.target, intro: true };
   return ses;
 }
 const see = (ses: Session, id: string | null | undefined) => {
@@ -541,6 +541,13 @@ function advance(ses: Session) {
   if (ses.last.length) ses.pending = { type: "report", changes: ses.last };
 }
 
+// Goes back to the person the hero was dealing with, while there is still something to do.
+function resume(ses: Session, def: Definition) {
+  const s = subjects(ses, def).find((x) => x.id === ses.focus);
+  if (s && choices(s).length) ses.pending = { type: "event", target: s.id };
+  else ses.focus = null;
+}
+
 // --- Endings ------------------------------------------------------------------
 export function refreshEndings(
   ses: Session,
@@ -759,7 +766,7 @@ export function reduce(
           : o.type === "intercept"
             ? o.back
             : o.type === "act"
-              ? { type: "event", event: o.event }
+              ? { type: "event", target: o.target }
               : null;
       return done();
     }
@@ -783,9 +790,9 @@ export function reduce(
     case "open": {
       if (P && P.type !== "event" && P.type !== "report")
         return fail("先に目の前のことを決める必要がある");
-      if (!situations(ses, def).some((e) => e.id === cmd.event))
-        return fail("その出来事はもうない");
-      ses.pending = { type: "event", event: cmd.event };
+      if (!subjects(ses, def).some((s) => s.id === cmd.target))
+        return fail("もうここにはない");
+      ses.pending = { type: "event", target: cmd.target };
       return done();
     }
     case "close":
@@ -795,12 +802,16 @@ export function reduce(
       if (P.type === "report") {
         ses.last = [];
         ses.endingNews = [];
-      }
+        resume(ses, def);
+      } else ses.focus = null;
       return done();
     case "act": {
-      if (P?.type !== "event") return fail("選べる出来事が開かれていない");
-      const ev = situations(ses, def).find((e) => e.id === P.event),
-        a = ev?.actions.find((x) => x.id === cmd.action);
+      // Naming the target acts on it at once, without opening it first.
+      const target =
+        P?.type === "event" ? P.target : P ? undefined : cmd.target;
+      if (!target) return fail("選べる相手が開かれていない");
+      const subject = subjects(ses, def).find((s) => s.id === target),
+        a = subject && choices(subject).find((x) => x.id === cmd.action);
       if (!a || a.disabled)
         return fail(a?.disabled ?? "その選択肢は、もう成り立たない");
       let action = a;
@@ -810,8 +821,9 @@ export function reduce(
         if (!o.ok) return fail(o.why);
         action = { ...a, ops: [...o.ops, ...(a.delta?.ops ?? a.ops)] };
       }
+      ses.focus = ent(S, target).kind === "person" ? target : null;
       if (a.battle) {
-        enterBattle(ses, a.battle, { type: "act", action, event: P.event });
+        enterBattle(ses, a.battle, { type: "act", action, target });
         return done();
       }
       if (a.special)
@@ -824,6 +836,7 @@ export function reduce(
       if (P?.type !== "choose") return fail("選ぶものがない");
       if (!cmd.card) {
         ses.pending = null;
+        resume(ses, def);
         return done();
       }
       const i = ses.deck.findIndex((c) => c.id === cmd.card);
@@ -923,6 +936,7 @@ export function reduce(
       ses.last = [];
       ses.endingNews = [];
       ses.pending = null;
+      ses.focus = null;
       ses.counters.encounter++;
       const meet = startEncounter(ses, def, cmd.route);
       if (meet) ses.pending = { type: "encounter", route: cmd.route, ...meet };
@@ -949,7 +963,7 @@ export function reduce(
       if (P?.type !== "prepare") return fail("相手がいない");
       const o = P.onWin;
       ses.pending =
-        o.type === "act" ? { type: "event", event: o.event } : o.back;
+        o.type === "act" ? { type: "event", target: o.target } : o.back;
       return done();
     }
     case "finalize": {

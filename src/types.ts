@@ -898,6 +898,14 @@ export interface ActionDraft {
   special?: Special;
   card?: string;
   gains?: string;
+  terms?: Terms;
+  short?: string; // wording for a button already placed beside the item it is about
+}
+// A price kept apart from the act itself, for lists that show the two side by side.
+export interface Terms {
+  pay: string;
+  coin: boolean;
+  act: string;
 }
 export interface Action extends ActionDraft {
   id: string;
@@ -910,6 +918,12 @@ export interface Situation {
   text: string;
   actions: Action[];
   score: number;
+}
+// Somebody or something at hand, with everything that can be done about it.
+export interface Subject {
+  id: string;
+  situations: Situation[];
+  help: Action[]; // what this person could agree to do about the other subjects
 }
 export interface EncounterAction {
   id: string;
@@ -990,7 +1004,7 @@ export interface EndingNews {
 
 export interface EventPending {
   type: "event";
-  event: string;
+  target: string;
   intro?: boolean;
 }
 export interface OfferPending {
@@ -1014,7 +1028,7 @@ export interface EncounterPending {
   to: string;
 }
 export type BattleGoal =
-  | { type: "act"; action: Action; event: string }
+  | { type: "act"; action: Action; target: string }
   | { type: "encounter"; back: EncounterPending; action: EncounterAction }
   | { type: "intercept"; back: InterceptPending };
 export interface PreparePending {
@@ -1037,9 +1051,9 @@ export interface Offer {
   items?: string[];
 }
 export type Command =
-  | { type: "open"; event: string }
+  | { type: "open"; target: string }
   | { type: "close" }
-  | { type: "act"; action: string; offer?: Offer }
+  | { type: "act"; action: string; offer?: Offer; target?: string }
   | { type: "choose"; card: string | null }
   | { type: "offer"; accept: boolean }
   | { type: "respond"; option: string }
@@ -1078,6 +1092,7 @@ export interface Session {
   commands: Command[];
   notice: string | null;
   pending: Pending | null;
+  focus?: string | null; // the person to return to once the outcome has been read
   queue: Pending[];
   battle: Battle | null;
   last: string[];

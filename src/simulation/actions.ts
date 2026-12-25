@@ -53,6 +53,8 @@ import type {
   Session,
   Situation,
   State,
+  Subject,
+  Terms,
 } from "../types.ts";
 
 export interface Context {
@@ -66,7 +68,7 @@ export interface Context {
 type Doable = ChangeDescription &
   Pick<Delta, "cap" | "ops"> &
   Partial<Pick<Delta, "pre" | "site">>;
-export type Payment = { ops: Op[]; text: string } & (
+export type Payment = { ops: Op[]; text: string; pay?: string } & (
   | { free: true; coin?: undefined; unaffordable?: undefined }
   | {
       free?: undefined;
@@ -162,12 +164,14 @@ export function cheapestOffer(
         { op: "add", id: who, key: "coin", delta: cost },
       ],
       text: `${coin}${cost}枚を払い`,
+      pay: `${coin}${cost}枚`,
     };
   if (options.length)
     return {
       item: options[0].i,
       ops: [link("ownedBy", options[0].i, who)],
       text: `${nameOf(S, options[0].i)}と引き換えに`,
+      pay: `${nameOf(S, options[0].i)}と交換`,
     };
   const news = ofKind(S, "info").find(
     (n) =>
@@ -181,6 +185,7 @@ export function cheapestOffer(
       info: news,
       ops: [{ op: "link", type: "knows", from: who, to: news }],
       text: `${infoTopic(S, def, news)}を教えて`,
+      pay: `${infoTopic(S, def, news)}を教える`,
     };
   return {
     unaffordable: true,
@@ -189,6 +194,9 @@ export function cheapestOffer(
     need: price,
   };
 }
+
+const termsOf = (o: Payment, act: string): { terms?: Terms } =>
+  o.pay ? { terms: { pay: o.pay, coin: o.coin !== undefined, act } } : {};
 
 // --- Means -----------------------------------------------------------------
 const heroCap = (S: State, def: Definition, op: string) =>
@@ -387,6 +395,7 @@ export function bindMeans(ctx: Context, d: Doable): ActionDraft[] {
         price,
         ...(o.unaffordable ? { disabled: `${n}は${o.text}を求めている` } : {}),
         tradable: !o.free,
+        ...termsOf(o, favour),
       },
     );
     if (price > 2 && (h.item || h.cap?.natural))
@@ -413,6 +422,7 @@ export function bindMeans(ctx: Context, d: Doable): ActionDraft[] {
           consent: main.p,
           price: Math.max(5, price),
           tradable: true,
+          ...termsOf(o, `${n}に納得してもらい、${label}`),
           ...(o.unaffordable
             ? { disabled: `${n}は${o.text}を求めている` }
             : {}),
@@ -497,7 +507,12 @@ type Add = (
   actions: ActionDraft[],
   score: number,
 ) => void;
-export function situations(ses: Session, def: Definition): Situation[] {
+// `everyDeal` lifts the limit on dealings over belongings, which a screen can list per item.
+export function situations(
+  ses: Session,
+  def: Definition,
+  everyDeal = false,
+): Situation[] {
   const S = ses.S,
     hero = def.hero,
     here = siteOfPlace(S, hero),
@@ -551,7 +566,7 @@ export function situations(ses: Session, def: Definition): Situation[] {
         return true;
       });
     };
-    if (list.length > 6)
+    if (list.length > 6 && !(everyDeal && topic === "trade"))
       list = [
         ...new Set([
           ...pickBy((a) => `${a.kind}|${a.target}`),
@@ -748,6 +763,31 @@ export function situations(ses: Session, def: Definition): Situation[] {
   return events;
 }
 
+// The same situations gathered by whom or what they concern, most pressing first.
+export function subjects(ses: Session, def: Definition): Subject[] {
+  const S = ses.S,
+    here = siteOfPlace(S, def.hero),
+    events = situations(ses, def, true),
+    out = new Map<string, Subject>();
+  const at = (id: string) => {
+    const s = out.get(id) ?? { id, situations: [], help: [] };
+    out.set(id, s);
+    return s;
+  };
+  for (const e of events) at(e.target).situations.push(e);
+  for (const p of ofKind(S, "person"))
+    if (p !== def.hero && alive(S, p) && placeOf(S, p) === here)
+      at(p).help = events
+        .filter((e) => ent(S, e.target).kind !== "person")
+        .flatMap((e) => e.actions)
+        .filter((a) => a.consent === p);
+  return [...out.values()];
+}
+export const choices = (s: Subject) => [
+  ...s.situations.flatMap((e) => e.actions),
+  ...s.help,
+];
+
 function facilityState(S: State, def: Definition, f: string, here: string) {
   const { req } = asFacility(S, f);
   const misses = explain(
@@ -865,6 +905,7 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
         effects: [],
         notes: [],
         consent: q,
+        ...termsOf(o, `${topic}について聞く`),
         ...(o.unaffordable
           ? { disabled: `${name}は口が重い（信頼か、${o.text}が要る）` }
           : {}),
@@ -1085,6 +1126,7 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
         ],
         means: { type: "direct" },
         label: `${name}に${n(i)}を返す`,
+        short: "返す",
         effects: [`${name}の信頼を得る`],
         notes: ent(S, i).battle ? ["対応するカードを失う"] : [],
       });
@@ -1111,6 +1153,7 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
           ],
           means: { type: "bargain", with: q },
           label: `${n(i)}を${def.frame.coin}${c}枚で売る`,
+          short: `${def.frame.coin}${c}枚で売る`,
           effects: [],
           notes: ent(S, i).battle ? ["対応するカードを失う"] : [],
         });
@@ -1137,6 +1180,7 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
         ],
         means: { type: "direct" },
         label: `${name}に${n(i)}を贈る`,
+        short: "贈る",
         effects: [`${name}の信頼が増す`],
         notes: [],
       });
@@ -1309,6 +1353,7 @@ function paid(
     consent: q,
     ...a,
     label: `${o.text && !o.unaffordable ? `${o.text}、` : ""}${a.label}`,
+    ...termsOf(o, a.label),
     ...(o.unaffordable
       ? { disabled: `${nameOf(S, q)}は${o.text}を求めている` }
       : {}),

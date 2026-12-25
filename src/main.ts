@@ -282,7 +282,8 @@ const on: view.Handlers = {
     ui.side = false;
     render();
   },
-  open: (event) => send({ type: "open", event }),
+  open: (target) => send({ type: "open", target }),
+  quick: (target, action) => send({ type: "act", target, action }),
   close: () => send({ type: "close" }),
   trade: (id) => {
     ui.trade = id;
@@ -697,7 +698,9 @@ function render() {
     : null;
   const hand = app.querySelector(".hand")?.scrollLeft,
     sheet = app.querySelector(".sheet")?.scrollTop,
-    boxTop = ui.trade ? app.querySelector(".dialog")?.scrollTop : 0;
+    box = app.querySelector(".dialog"),
+    boxTop = box?.scrollTop,
+    boxName = box?.getAttribute("aria-label");
   let node: HTMLElement;
   if (screen === "title")
     node = view.titleView(
@@ -738,7 +741,9 @@ function render() {
     restore(".pane", "scrollTop", focus);
     restore(".hand", "scrollLeft", hand);
     restore(".sheet", "scrollTop", sheet);
-    restore(".dialog", "scrollTop", boxTop);
+    // The same box drawn again keeps its place; a new one starts at the top.
+    if (app.querySelector(".dialog")?.getAttribute("aria-label") === boxName)
+      restore(".dialog", "scrollTop", boxTop);
     const boxes = app.querySelectorAll<HTMLElement>(".dialog");
     if (boxes.length) {
       const b = boxes[boxes.length - 1];

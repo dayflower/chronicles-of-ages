@@ -60,8 +60,9 @@ import type {
   Situation,
   State,
   Status,
+  Subject,
 } from "../types.ts";
-import { known, situations } from "./actions.ts";
+import { choices, known, subjects } from "./actions.ts";
 import { encounterActions } from "./encounters.ts";
 import { chronicle, disclosure, epilogue, historyText } from "./epilogue.ts";
 import { interceptOptions } from "./session.ts";
@@ -104,7 +105,7 @@ export function project(
       ...head(ses, def),
       battle: battleView(ses, def, ses.battle),
     };
-  const events = ses.over ? [] : situations(ses, def);
+  const events = ses.over ? [] : subjects(ses, def);
   const view = fieldModel(ses, def, events);
   if (ses.over)
     return {
@@ -115,6 +116,38 @@ export function project(
     };
   return { ...view, mode: "field", pending: pendingView(ses, def, events) };
 }
+const usable = (s: Subject | undefined) =>
+  s ? choices(s).filter((a) => !a.disabled).length : 0;
+const KIND: Partial<Record<EntityKind, string>> = {
+  info: "痕跡",
+  item: "品物",
+  facility: "施設",
+  route: "道",
+  phenomenon: "異変",
+};
+function thingView(ses: Session, def: Definition, s: Subject) {
+  const S = ses.S,
+    e = ent(S, s.id),
+    list = choices(s),
+    only = list.length === 1 ? actionView(ses, def, list[0]) : null;
+  const verb = { pick: "拾う", learn: "調べる" }[list[0]?.kind as string];
+  return {
+    id: s.id,
+    kind: KIND[e.kind] ?? null,
+    name:
+      e.kind === "item"
+        ? e.name
+        : e.kind === "info" && e.fact !== "route"
+          ? infoTopic(S, def, s.id)
+          : s.situations[0].title,
+    count: usable(s),
+    // Done in one press, unless a card comes with it: its text has to be seen first.
+    quick:
+      only && verb && !only.disabled && !only.battle && !only.card
+        ? { id: only.id, verb }
+        : null,
+  };
+}
 function epilogueView(ses: Session, def: Definition) {
   const e = epilogue(ses, def);
   return {
@@ -122,7 +155,7 @@ function epilogueView(ses: Session, def: Definition) {
     people: e.people.map((p) => ({ ...p, look: lookOf(ses.S, p.id) })),
   };
 }
-function fieldModel(ses: Session, def: Definition, events: Situation[]) {
+function fieldModel(ses: Session, def: Definition, events: Subject[]) {
   const S = ses.S,
     hero = def.hero,
     H = asPerson(S, hero),
@@ -173,18 +206,16 @@ function fieldModel(ses: Session, def: Definition, events: Situation[]) {
           id: p,
           name: n(p),
           role: asPerson(S, p).roleWord,
-          sapient: ent(S, p).sapient,
+          look: lookOf(S, p),
+          count: usable(events.find((s) => s.id === p)),
           mate: has(S, "accompanies", p, hero),
           captive: Boolean(one(S, "confinedIn", p)),
           ailing: Boolean(prop(S, p, "ailing")),
         })),
     },
-    events: events.map((e) => ({
-      id: e.id,
-      title: e.title,
-      count: e.actions.filter((a) => !a.disabled).length,
-      topic: e.topic,
-    })),
+    things: events
+      .filter((s) => ent(S, s.id).kind !== "person")
+      .map((s) => thingView(ses, def, s)),
     map: mapView(ses, def, here, seen),
     deck: ses.deck.map((c) => ({
       id: c.id,
@@ -565,8 +596,57 @@ function actionView(ses: Session, def: Definition, a: Action) {
     battle: Boolean(a.battle),
     means: a.means?.type ?? null,
     tradable: Boolean(a.tradable),
+    terms: a.terms ?? null,
     who: a.consent ? nameOf(S, a.consent) : null,
     card: card ? cardView(def, S, def.cards[card]) : null,
+  };
+}
+// How to come by an item, in a word or two. Anything involving a third person is spelled out.
+function dealText(a: Action, owner: string) {
+  if (a.short) return a.short;
+  const other = a.means.with ?? a.evades;
+  if (other && other !== owner) return a.label;
+  if (a.terms) return a.terms.coin ? `${a.terms.pay}で買う` : a.terms.pay;
+  if (a.means.type === "bargain") return "取引する";
+  return (
+    (
+      {
+        debate: "説得する",
+        calm: "なだめる",
+        force: "戦って奪う",
+        leverage: "秘密を突きつける",
+        authority: "権限で命じる",
+      } as Partial<Record<string, string>>
+    )[a.means.type] ?? "譲ってもらう"
+  );
+}
+function personView(ses: Session, def: Definition, s: Subject) {
+  const S = ses.S,
+    of = (...topics: string[]) =>
+      s.situations.filter((e) => topics.includes(e.topic)),
+    acts = (list: Situation[]) =>
+      list.flatMap((e) => e.actions.map((a) => actionView(ses, def, a)));
+  const troubles = of("matter", "conflict"),
+    goods = new Map<string, Action[]>();
+  for (const a of of("trade").flatMap((e) => e.actions))
+    goods.set(a.target, [...(goods.get(a.target) ?? []), a]);
+  return {
+    say: of("talk")[0]?.text ?? null,
+    troubles: troubles.map((e) => ({ text: e.text, actions: acts([e]) })),
+    talk: [
+      ...acts(of("talk", "errand")),
+      ...s.help.map((a) => actionView(ses, def, a)),
+    ],
+    goods: [...goods].map(([id, list]) => ({
+      id,
+      name: nameOf(S, id),
+      mine: one(S, "ownedBy", id) === def.hero,
+      deals: list.map((a) => ({
+        ...actionView(ses, def, a),
+        deal: dealText(a, s.id),
+      })),
+    })),
+    lessons: acts(of("growth")),
   };
 }
 function introText(ses: Session, def: Definition) {
@@ -601,24 +681,31 @@ function introText(ses: Session, def: Definition) {
   }
   return lines.join("");
 }
-function pendingView(ses: Session, def: Definition, events: Situation[]) {
+function pendingView(ses: Session, def: Definition, events: Subject[]) {
   const S = ses.S,
     P = ses.pending,
     n = (id: string | null | undefined) => nameOf(S, id);
   if (!P) return null;
   switch (P.type) {
     case "event": {
-      const e = events.find((x) => x.id === P.event);
-      return e
-        ? {
-            type: "event" as const,
-            event: e.id,
-            title: e.title,
-            text: e.text,
-            intro: P.intro ? introText(ses, def) : null,
-            actions: e.actions.map((a) => actionView(ses, def, a)),
-          }
-        : null;
+      const s = events.find((x) => x.id === P.target);
+      if (!s) return null;
+      const intro = P.intro ? introText(ses, def) : null;
+      if (ent(S, s.id).kind === "person")
+        return {
+          type: "person" as const,
+          id: s.id,
+          title: withRole(S, s.id),
+          intro,
+          ...personView(ses, def, s),
+        };
+      return {
+        type: "event" as const,
+        title: s.situations[0].title,
+        text: s.situations.map((e) => e.text).join(""),
+        intro,
+        actions: choices(s).map((a) => actionView(ses, def, a)),
+      };
     }
     case "report":
       return {

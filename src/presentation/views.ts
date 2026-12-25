@@ -11,6 +11,7 @@ import type {
   ExitModel,
   FieldModel,
   MapModel,
+  PendingView,
 } from "../simulation/project.ts";
 import type { Failure, MeansType, Offer } from "../types.ts";
 import { elapsed, icon, meteor, routeBend, starChart } from "./art.ts";
@@ -50,7 +51,8 @@ export interface Handlers extends MapHandlers {
   toast(text: string): void;
   tab(name: TabName | null): void;
   relations(): void;
-  open(event: string): void;
+  open(target: string): void;
+  quick(target: string, action: string): void; // acts without opening
   close(): void;
   trade(action: string | null): void;
   act(action: string, offer?: Offer): void;
@@ -590,31 +592,32 @@ function mapSvg(
   }
   return svg;
 }
+const badges = (p: FieldModel["place"]["people"][number]) =>
+  (p.captive || p.ailing || p.mate) &&
+  h(
+    "span",
+    { class: "badges" },
+    p.captive && h("span", { class: "tag bad" }, "捕らわれ"),
+    p.ailing && h("span", { class: "tag bad" }, "不調"),
+    p.mate && h("span", { class: "tag good" }, "同行中"),
+  );
+// Stays in view while the rest of its box scrolls.
+const boxHead = (title: string, onclose: () => void) =>
+  h(
+    "div",
+    { class: "row box-head" },
+    h("h2", { class: "grow" }, title),
+    h(
+      "button",
+      { class: "plain", onclick: onclose, "aria-label": "閉じる" },
+      "✕",
+    ),
+  );
 function placeSheet(vm: FieldModel, on: Handlers) {
   return h(
     "section",
     { class: "sheet", "aria-label": vm.place.name },
-    h(
-      "div",
-      { class: "row" },
-      h("h2", { class: "grow" }, vm.place.name),
-      h(
-        "button",
-        { class: "plain", onclick: on.sheet, "aria-label": "閉じる" },
-        "✕",
-      ),
-    ),
-    vm.place.people.length > 0 &&
-      h(
-        "p",
-        { class: "small" },
-        vm.place.people
-          .map(
-            (p) =>
-              `${p.role}の${p.name}${p.captive ? "（捕らわれている）" : p.mate ? "（同行中）" : p.ailing ? "（不調）" : ""}`,
-          )
-          .join("、"),
-      ),
+    boxHead(vm.place.name, on.sheet),
     vm.endings
       .filter((e) => e.ready)
       .map((e) =>
@@ -624,21 +627,48 @@ function placeSheet(vm: FieldModel, on: Handlers) {
           `ここで見届ける：${e.title}`,
         ),
       ),
-    h(
-      "div",
-      { class: "list" },
-      vm.events.length
-        ? vm.events.map((e) =>
+    vm.place.people.length > 0 &&
+      h(
+        "div",
+        { class: "folk" },
+        vm.place.people.map((p) =>
+          h(
+            "button",
+            { onclick: () => on.open(p.id) },
+            portrait(vm.seeds.w, p.look, p.name),
+            h("strong", {}, p.name),
+            h("span", { class: "small dim" }, p.role),
+            badges(p),
+          ),
+        ),
+      ),
+    vm.things.length > 0 &&
+      h(
+        "div",
+        { class: "things" },
+        vm.things.map((t) => {
+          const { quick } = t;
+          return h(
+            "button",
+            {
+              class: "thing",
+              onclick: () => (quick ? on.quick(t.id, quick.id) : on.open(t.id)),
+            },
+            t.kind && h("span", { class: "tag" }, t.kind),
             h(
-              "button",
-              { onclick: () => on.open(e.id) },
-              e.title,
-              !e.count &&
-                h("span", { class: "small dim" }, "今はできることがない"),
+              "span",
+              { class: "grow" },
+              t.name,
+              !t.count &&
+                h("span", { class: "small dim" }, "　今はできることがない"),
             ),
-          )
-        : h("p", { class: "dim" }, "ここには、いま手を出せることがない。"),
-    ),
+            h("span", { class: "go" }, quick ? quick.verb : "›"),
+          );
+        }),
+      ),
+    !vm.place.people.length &&
+      !vm.things.length &&
+      h("p", { class: "dim" }, "ここには、いま手を出せることがない。"),
     h("h3", {}, "道"),
     h(
       "div",
@@ -844,6 +874,7 @@ const MEANS: Partial<Record<MeansType, string>> = {
   leverage: "秘密",
   authority: "権限",
 };
+type PersonPending = Extract<PendingView, { type: "person" }>;
 interface Option {
   label: string;
   battle?: string | boolean;
@@ -865,7 +896,9 @@ export function dialog(vm: FieldModel, ui: UiState, on: Handlers) {
           "aria-modal": "true",
           "aria-label": P.title,
         },
-        h("h2", {}, P.title),
+        P.type === "event" || P.type === "person"
+          ? boxHead(P.title, on.close)
+          : h("h2", {}, P.title),
         ...kids,
       ),
     );
@@ -888,64 +921,60 @@ export function dialog(vm: FieldModel, ui: UiState, on: Handlers) {
         ),
       ),
     );
+  const row = (a: ActionModel) => actionRow(vm, ui, a, on);
   if (P.type === "event")
     return box(
       P.intro && h("p", { class: "prose" }, P.intro),
       h("p", { class: "prose" }, P.text),
-      h(
-        "div",
-        { class: "list" },
-        P.actions.map((a) =>
+      h("div", { class: "list" }, P.actions.map(row)),
+    );
+  if (P.type === "person") {
+    const who = vm.people.find((p) => p.id === P.id),
+      now = vm.place.people.find((p) => p.id === P.id);
+    return box(
+      who &&
+        h(
+          "div",
+          { class: "person who" },
+          portrait(vm.seeds.w, who.look, who.name),
           h(
             "div",
             {},
+            now && badges(now),
             h(
-              "div",
-              { class: "option" },
-              h(
-                "button",
-                { disabled: Boolean(a.disabled), onclick: () => on.act(a.id) },
-                h(
-                  "span",
-                  {},
-                  a.means &&
-                    MEANS[a.means] &&
-                    h("span", { class: "tag" }, MEANS[a.means]),
-                  a.label,
-                ),
-                a.disabled && h("span", { class: "small" }, a.disabled),
-                a.effects.length > 0 &&
-                  h(
-                    "span",
-                    { class: "small dim" },
-                    `見込み：${a.effects.join("、")}`,
-                  ),
-                a.notes.map((n) => h("span", { class: "small dim" }, n)),
-              ),
-              a.tradable &&
-                h(
-                  "button",
-                  {
-                    onclick: () => on.trade(ui.trade === a.id ? null : a.id),
-                    "aria-expanded": String(ui.trade === a.id),
-                  },
-                  "条件",
-                ),
+              "span",
+              { class: "small dim" },
+              [who.body, who.gender, ...who.office, ...who.ties].join("／"),
             ),
-            ui.trade === a.id && tradeForm(vm, a, on),
-            a.card &&
-              h(
-                "details",
-                { class: "small", open: P.actions.length < 3 },
-                h("summary", {}, "手に入るカードを見る"),
-                h("div", { class: "cards" }, card(a.card)),
-                terms(a.card),
-              ),
+            h("span", { class: "small" }, who.feeling),
           ),
         ),
+      P.intro && h("p", { class: "prose" }, P.intro),
+      P.say && h("p", { class: "prose" }, P.say),
+      P.troubles.map((t) =>
+        h(
+          "div",
+          { class: "list" },
+          h("p", { class: "small" }, t.text),
+          t.actions.map(row),
+        ),
       ),
-      h("button", { class: "plain", onclick: on.close }, "今はやめておく"),
+      P.talk.length > 0 && h("div", { class: "list" }, P.talk.map(row)),
+      P.goods.length > 0 && [
+        h("h3", {}, "持ち物"),
+        P.goods.map((g) => goodsRow(vm, ui, g, on)),
+      ],
+      P.lessons.length > 0 && [
+        h("h3", {}, "教わる"),
+        h("div", { class: "list" }, P.lessons.map(row)),
+      ],
+      !P.troubles.length &&
+        !P.talk.length &&
+        !P.goods.length &&
+        !P.lessons.length &&
+        h("p", { class: "dim" }, "今は用がない。"),
     );
+  }
   if (P.type === "report")
     return box(
       P.lines.map((l) =>
@@ -1029,6 +1058,104 @@ export function dialog(vm: FieldModel, ui: UiState, on: Handlers) {
       ),
     );
   return null;
+}
+const termsButton = (ui: UiState, a: ActionModel, on: Handlers) =>
+  h(
+    "button",
+    {
+      onclick: () => on.trade(ui.trade === a.id ? null : a.id),
+      "aria-expanded": String(ui.trade === a.id),
+    },
+    "条件",
+  );
+const cardDetails = (c: CardModel) =>
+  h(
+    "details",
+    { class: "small" },
+    h("summary", {}, "手に入るカードを見る"),
+    h("div", { class: "cards" }, card(c)),
+    terms(c),
+  );
+function actionRow(vm: FieldModel, ui: UiState, a: ActionModel, on: Handlers) {
+  return h(
+    "div",
+    {},
+    h(
+      "div",
+      { class: "option" },
+      h(
+        "button",
+        { disabled: Boolean(a.disabled), onclick: () => on.act(a.id) },
+        h(
+          "span",
+          { class: "deal" },
+          h(
+            "span",
+            { class: "grow" },
+            a.means &&
+              MEANS[a.means] &&
+              h("span", { class: "tag" }, MEANS[a.means]),
+            a.terms?.act ?? a.label,
+          ),
+          a.terms && h("span", { class: "pay" }, a.terms.pay),
+        ),
+        a.disabled && h("span", { class: "small" }, a.disabled),
+        a.effects.length > 0 &&
+          h("span", { class: "small dim" }, `見込み：${a.effects.join("、")}`),
+        a.notes.map((n) => h("span", { class: "small dim" }, n)),
+      ),
+      a.tradable && termsButton(ui, a, on),
+    ),
+    ui.trade === a.id && tradeForm(vm, a, on),
+    a.card && cardDetails(a.card),
+  );
+}
+// One item with every way to come by it, or to part with it.
+function goodsRow(
+  vm: FieldModel,
+  ui: UiState,
+  g: PersonPending["goods"][number],
+  on: Handlers,
+) {
+  const open = g.deals.find((a) => a.tradable),
+    gained = g.deals.find((a) => a.card)?.card;
+  return h(
+    "div",
+    { class: "goods" },
+    h(
+      "strong",
+      {},
+      g.name,
+      g.mine && h("span", { class: "small dim" }, "　あなたの品"),
+    ),
+    h(
+      "div",
+      { class: "deals" },
+      g.deals.map((a) =>
+        h(
+          "button",
+          {
+            class: a.battle ? "bad" : "",
+            disabled: Boolean(a.disabled),
+            onclick: () => on.act(a.id),
+          },
+          a.deal,
+        ),
+      ),
+      open && termsButton(ui, open, on),
+    ),
+    [
+      ...new Set(
+        g.deals.flatMap((a) => [
+          a.disabled,
+          a.effects.length > 0 && `見込み：${a.effects.join("、")}`,
+          ...a.notes,
+        ]),
+      ),
+    ].map((t) => t && h("span", { class: "small dim" }, t)),
+    open && ui.trade === open.id && tradeForm(vm, open, on),
+    gained && cardDetails(gained),
+  );
 }
 function tradeForm(vm: FieldModel, a: ActionModel, on: Handlers) {
   const f: HTMLFormElement = h(
@@ -1335,16 +1462,7 @@ export function modal(title: string, kids: Children[], onclose: () => void) {
         "aria-modal": "true",
         "aria-label": title,
       },
-      h(
-        "div",
-        { class: "row" },
-        h("h2", { class: "grow" }, title),
-        h(
-          "button",
-          { class: "plain", onclick: onclose, "aria-label": "閉じる" },
-          "✕",
-        ),
-      ),
+      boxHead(title, onclose),
       ...kids,
     ),
   );

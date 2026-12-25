@@ -23,7 +23,7 @@ import {
   syncDeck,
 } from "../src/simulation/session.ts";
 import type { Command, Definition, Session } from "../src/types.ts";
-import { must, present, walk, world } from "./helpers.ts";
+import { actionsOf, must, present, walk, world } from "./helpers.ts";
 
 test("long random walks keep every invariant", () => {
   for (const w of [2, 4]) {
@@ -63,9 +63,9 @@ test("the story opens on an event that states the reason to move", () => {
     const d = world(w),
       v = project(start(d, 1), d),
       p = v.mode === "field" ? v.pending : null;
-    assert.ok(p?.type === "event");
+    assert.ok(p?.type === "event" || p?.type === "person");
     assert.match(present(p.intro), /手立て/);
-    assert.ok(p.actions.length);
+    assert.ok(actionsOf(p).length);
   }
 });
 test("one world, two choices, two futures", () => {
@@ -307,19 +307,20 @@ test("a friend hones one card as a favour, then always asks a rising price", () 
     for (const event of situations(ses, d))
       for (const a of event.actions)
         if (a.special?.type === "hone" && a.means.with === q)
-          return { event: event.id, action: a };
+          return { target: event.target, action: a };
     throw new Error("nobody offers to hone");
   };
   const costs: number[] = [];
   for (let i = 0; i < 4; i++) {
-    const { event, action } = offer(s),
+    const { target, action } = offer(s),
       before = s.S.ents[d.hero].props.coin ?? 0;
-    s = must(d, s, { type: "open", event });
+    s = must(d, s, { type: "open", target });
     s = must(d, s, { type: "act", action: action.id });
     // Backing out of the choice must not use up the favour.
     if (!i) {
       s = must(d, s, { type: "choose", card: null });
-      s = must(d, s, { type: "open", event });
+      assert.deepEqual(s.pending, { type: "event", target });
+      s = must(d, s, { type: "open", target });
       s = must(d, s, { type: "act", action: action.id });
     }
     s = must(d, s, { type: "choose", card: s.deck[i].id });
@@ -332,6 +333,72 @@ test("a friend hones one card as a favour, then always asks a rising price", () 
   s.S.ents[d.hero].props.coin = 0;
   const { action } = offer(s);
   assert.ok(action.disabled || action.ops.length, "never free again");
+});
+test("each person and thing at hand is listed once, with every action kept", () => {
+  for (const w of [0, 1, 4, 13]) {
+    const d = world(w),
+      s = start(d, 1);
+    s.pending = null;
+    const field = project(s, d);
+    assert.ok(field.mode === "field");
+    const listed = [...field.place.people, ...field.things].map((x) => x.id);
+    assert.equal(new Set(listed).size, listed.length);
+    const all = situations(s, d);
+    for (const e of all) assert.ok(listed.includes(e.target));
+    for (const target of listed) {
+      const v = project(must(d, s, { type: "open", target }), d);
+      const p = v.mode === "field" ? v.pending : null;
+      assert.ok(p?.type === "event" || p?.type === "person");
+      const shown = actionsOf(p).map((a) => a.id);
+      for (const e of all)
+        if (e.target === target)
+          for (const a of e.actions) assert.ok(shown.includes(a.id), a.label);
+    }
+  }
+});
+test("dealing with a person returns to them after the report, and leaving does not", () => {
+  const d = world(1);
+  let s = start(d, 1);
+  s.pending = null;
+  const talk = present(situations(s, d).find((e) => e.topic === "talk")),
+    { target } = talk;
+  s = must(d, s, { type: "open", target });
+  s = must(d, s, { type: "act", action: talk.actions[0].id });
+  for (let i = 0; i < 20 && s.pending && s.pending.type !== "event"; i++)
+    s = must(
+      d,
+      s,
+      s.pending.type === "offer"
+        ? { type: "offer", accept: false }
+        : s.pending.type === "intercept"
+          ? { type: "respond", option: "allow" }
+          : { type: "close" },
+    );
+  assert.deepEqual(s.pending, { type: "event", target });
+  s = must(d, s, { type: "close" });
+  assert.equal(s.pending, null);
+});
+test("a thing with a single plain action is dealt with in one press", () => {
+  const d = world(1),
+    s = start(d, 1);
+  s.pending = null;
+  const v = project(s, d);
+  assert.ok(v.mode === "field");
+  const t = present(v.things.find((x) => x.quick)),
+    act = { type: "act", action: present(t.quick).id } as const;
+  assert.ok(reduce(d, s, act).error, "the target has to be known");
+  const next = must(d, s, { ...act, target: t.id });
+  assert.ok(next.history.length > s.history.length);
+  // An item that brings a card shows it first.
+  for (const w of [0, 1, 4, 13]) {
+    const x = start(world(w), 1);
+    x.pending = null;
+    const f = project(x, world(w));
+    assert.ok(f.mode === "field");
+    for (const y of f.things)
+      if (x.S.ents[y.id].kind === "item" && world(w).cards[`cd:it:${y.id}`])
+        assert.equal(y.quick, null);
+  }
 });
 test("the laboratory edits a copy and re-evaluates dependents", () => {
   const d = world(2),

@@ -2,7 +2,7 @@ import { type Rng, stream } from "../src/core/rng.ts";
 import { applyOp, emptyState } from "../src/core/state.ts";
 import { GENERATOR_VERSION } from "../src/core/version.ts";
 import { generate } from "../src/generation/generate.ts";
-import { project } from "../src/simulation/project.ts";
+import { type PendingView, project } from "../src/simulation/project.ts";
 import { reduce } from "../src/simulation/session.ts";
 import type {
   Command,
@@ -35,6 +35,18 @@ export function must(def: Definition, ses: Session, cmd: Command) {
   return r.session;
 }
 
+export const actionsOf = (
+  P: Extract<PendingView, { type: "event" | "person" }>,
+) =>
+  P.type === "event"
+    ? P.actions
+    : [
+        ...P.troubles.flatMap((t) => t.actions),
+        ...P.talk,
+        ...P.goods.flatMap((g) => g.deals),
+        ...P.lessons,
+      ];
+
 // Chooses one legal command from the public view; used to walk through many states, not to judge winnability.
 export function randomCommand(
   def: Definition,
@@ -56,17 +68,20 @@ export function randomCommand(
       l.filter((x) => !x.disabled);
   if (!P) {
     const list: Command[] = [
-      ...vm.events
+      ...[...vm.place.people, ...vm.things]
         .filter((e) => e.count)
-        .map((e): Command => ({ type: "open", event: e.id })),
+        .map((e): Command => ({ type: "open", target: e.id })),
+      ...vm.things.flatMap((t): Command[] =>
+        t.quick ? [{ type: "act", target: t.id, action: t.quick.id }] : [],
+      ),
       ...vm.place.exits
         .filter((x) => x.open)
         .map((x): Command => ({ type: "move", route: x.route })),
     ];
     return list.length ? r.pick(list) : null;
   }
-  if (P.type === "event") {
-    const a = open(P.actions);
+  if (P.type === "event" || P.type === "person") {
+    const a = open(actionsOf(P));
     return a.length && r.chance(0.8)
       ? { type: "act", action: r.pick(a).id }
       : { type: "close" };

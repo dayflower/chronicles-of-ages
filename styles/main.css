@@ -308,7 +308,9 @@ ul {
   flex-wrap: wrap;
   align-items: center;
 }
-.row > .grow {
+.row > .grow,
+.thing > .grow,
+.deal > .grow {
   flex: 1;
 }
 progress {
@@ -593,10 +595,28 @@ progress {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--r);
-  padding: 16px;
+  --pad: 16px;
+  padding: 0 var(--pad) var(--pad);
   display: grid;
   gap: 14px;
   box-shadow: 0 8px 30px #0008;
+}
+.box-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0 calc(var(--pad) * -1);
+  padding: 10px var(--pad);
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.sheet h3,
+.dialog h3 {
+  font-size: 1rem;
+}
+.dialog h3 {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 2px;
 }
 .list {
   display: grid;
@@ -626,9 +646,13 @@ progress {
   border: 1px solid var(--line);
   border-top: 4px solid var(--accent);
   border-radius: var(--r);
-  padding: 22px;
+  --pad: 22px;
+  padding: var(--pad);
   display: grid;
   gap: 16px;
+}
+.dialog:has(> .box-head) {
+  padding-top: 0;
 }
 .dialog h2 {
   font-size: 1.35rem;
@@ -932,6 +956,86 @@ button:hover:not(:disabled) {
   cursor: grabbing;
 }
 
+/* People and things at hand */
+.folk {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  gap: 8px;
+}
+.folk > * {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 2px;
+  padding: 10px 6px;
+  line-height: 1.4;
+}
+/* The map rules for svg elements of the stage would tear portraits out of their cards. */
+.field .stage .folk svg {
+  position: static;
+  width: 60px;
+  height: 70px;
+  cursor: inherit;
+  touch-action: auto;
+  border-radius: 9px;
+}
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.badges .tag {
+  margin: 0;
+}
+.things {
+  display: grid;
+  gap: 6px;
+}
+.thing {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  text-align: left;
+  line-height: 1.4;
+}
+.thing .tag {
+  color: var(--dim);
+  white-space: nowrap;
+}
+.thing .go,
+.deal .pay {
+  color: var(--accent);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.person.who {
+  grid-template-columns: 72px minmax(0, 1fr);
+}
+.deal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+}
+.deal .pay {
+  font-size: 0.86rem;
+}
+:disabled .deal .pay {
+  color: inherit;
+}
+.goods {
+  display: grid;
+  gap: 6px;
+}
+.deals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.deals .bad:enabled {
+  border-color: var(--bad);
+}
+
 @media (max-width: 860px) {
   /* The text fills the width here, so keep the sun above or below it instead. */
   .chart {
@@ -1001,7 +1105,7 @@ button:hover:not(:disabled) {
     bottom: 8px;
     width: auto;
     max-height: 56%;
-    padding: 12px;
+    --pad: 12px;
   }
   .veil {
     padding: 0;
@@ -1011,6 +1115,7 @@ button:hover:not(:disabled) {
     width: 100%;
     max-height: 90dvh;
     border-radius: 10px 10px 0 0;
+    --pad: 16px;
     padding: 18px 16px max(18px, env(safe-area-inset-bottom));
   }
   .stage.with-sheet .clear {
@@ -1042,6 +1147,10 @@ button:hover:not(:disabled) {
   }
   .cards {
     grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  }
+  .field .stage .folk svg {
+    width: 48px;
+    height: 56px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
