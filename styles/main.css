@@ -233,6 +233,12 @@ progress {
   left: 416px;
   width: calc(100% - 416px);
 }
+.field .stage svg {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
 .node {
   cursor: pointer;
 }
@@ -242,6 +248,10 @@ progress {
 .node:focus-visible .ring {
   stroke: var(--ink);
   stroke-width: 4;
+}
+.field .stage svg.dragging,
+.field .stage svg.dragging .node {
+  cursor: grabbing;
 }
 .side {
   border-left: 1px solid var(--line);

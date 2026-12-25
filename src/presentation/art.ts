@@ -170,10 +170,10 @@ export function paintTerrain(
       y = r.next() * 1500 - 400,
       s = 5 + r.next() * 11;
     if (
-      x < X0 ||
-      x > X1 ||
-      y < Y0 ||
-      y > Y1 ||
+      x < X0 - 30 || // the margin keeps marks from popping at the edge while dragging
+      x > X1 + 30 ||
+      y < Y0 - 30 ||
+      y > Y1 + 30 ||
       map.places.some((p) => Math.hypot(p.x - x, p.y - y) < 70)
     )
       continue;

@@ -404,13 +404,12 @@ function mapSvg(
   const boxes: { x: number; y: number; w: number }[] = [],
     font = frame.font;
   for (const p of vm.map.places) {
-    if (
-      p.x < frame.x ||
-      p.x > frame.x + frame.w ||
-      p.y < frame.y ||
-      p.y > frame.y + frame.h
-    )
-      continue; // outside the close-up
+    // Places outside a close-up can be dragged into view, so only labels inside it are kept off its edges.
+    const inside =
+      p.x >= frame.x &&
+      p.x <= frame.x + frame.w &&
+      p.y >= frame.y &&
+      p.y <= frame.y + frame.h;
     const reach = vm.place.exits.find(
       (e) =>
         e.open &&
@@ -436,8 +435,10 @@ function mapSvg(
       );
     if (hit(p.y + dy)) dy = -30;
     boxes.push({ x: p.x, y: p.y + dy, w });
-    const x =
-      Math.min(frame.x + frame.w - w / 2, Math.max(frame.x + w / 2, p.x)) - p.x;
+    const x = inside
+      ? Math.min(frame.x + frame.w - w / 2, Math.max(frame.x + w / 2, p.x)) -
+        p.x
+      : 0;
     svg.append(
       h(
         "g",

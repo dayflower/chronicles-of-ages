@@ -19,10 +19,16 @@ import { paintTerrain } from "./presentation/art.ts";
 import { cue, setMuted, setVoice, unlock } from "./presentation/audio.ts";
 import { h } from "./presentation/dom.ts";
 import { hosted, saveFile } from "./presentation/host.ts";
+import {
+  clampPan,
+  enableGestures,
+  type Pan,
+  viewFrame,
+} from "./presentation/pan.ts";
 import { relationChart } from "./presentation/relations.ts";
 import { applyTheme, clearTheme } from "./presentation/theme.ts";
 import * as view from "./presentation/views.ts";
-import { project } from "./simulation/project.ts";
+import { type MapModel, project } from "./simulation/project.ts";
 import { reduce, start } from "./simulation/session.ts";
 import type { Command, Definition, Session } from "./types.ts";
 import { requestWorld } from "./worker/client.ts";
@@ -602,6 +608,45 @@ async function importFile(e: Event) {
 }
 
 // --- Rendering ---
+// How far the map has been dragged and zoomed. Forgotten when the player moves or the framing changes.
+let pan: Pan & { key: string } = { key: "", x: 0, y: 0, zoom: 1 };
+function showMap(canvas: HTMLCanvasElement, map: MapModel) {
+  const frame = view.mapFrame(map, ui.sheet),
+    svg = app.querySelector<SVGSVGElement>(".stage svg"),
+    key = [
+      def.worldSeed,
+      map.places.find((p) => p.here)?.id,
+      frame.x,
+      frame.y,
+      frame.w,
+      frame.h,
+    ].join();
+  if (pan.key !== key) pan = { key, x: 0, y: 0, zoom: 1 };
+  const draw = () => {
+    const shown = viewFrame(frame, pan);
+    svg?.setAttribute("viewBox", `${shown.x} ${shown.y} ${shown.w} ${shown.h}`);
+    paintTerrain(canvas, map, def.visual, shown);
+  };
+  draw();
+  if (!svg) return;
+  const whole = view.mapFrame(map, false); // zooming out ends at half the size where every known place fits
+  let queued = false;
+  enableGestures(
+    svg,
+    frame,
+    Math.min(1, frame.w / whole.w, frame.h / whole.h) / 2,
+    () => pan,
+    (to) => {
+      pan = { key, ...clampPan(map, frame, to) };
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        if (svg.isConnected) draw();
+      });
+    },
+  );
+}
 function render() {
   const focus = document.activeElement?.closest?.(".pane")
     ? app.querySelector(".pane")?.scrollTop
@@ -632,8 +677,7 @@ function render() {
       ...(overlay ? [overlay()] : []),
     );
     const canvas = app.querySelector("canvas");
-    if (canvas && vm.mode !== "battle")
-      paintTerrain(canvas, vm.map, def.visual, view.mapFrame(vm.map, ui.sheet));
+    if (canvas && vm.mode !== "battle") showMap(canvas, vm.map);
     const restore = (
       q: string,
       side: "scrollTop" | "scrollLeft",
