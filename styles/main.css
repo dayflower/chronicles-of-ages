@@ -1114,14 +1114,16 @@ button.card:disabled {
 .gauge .next:empty {
   display: none;
 }
-.hp > .cut {
+.hp > .cut,
+.hp > .due {
   background: repeating-linear-gradient(
     -45deg,
     var(--ink) 0 4px,
     var(--bg) 4px 8px
   );
 }
-.hp > .cut.gain {
+.hp > .cut.gain,
+.hp > .due.gain {
   background: repeating-linear-gradient(
     -45deg,
     var(--good) 0 4px,

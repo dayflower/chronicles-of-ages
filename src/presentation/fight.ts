@@ -53,7 +53,9 @@ export function stageFight(s: Staging) {
       if (e.op === "damage")
         later(b.at - since - 0.1, () => lunge(app, e.side));
       later(b.at - since, () => {
-        apply(shown, e);
+        const hp = shown[e.target].hp;
+        if (apply(shown, e) !== hp)
+          app.querySelector(`.fighter.${e.target} .due`)?.remove();
         put(app, shown);
         show(app, e, shown[e.target].max, s.strike);
       });
@@ -65,9 +67,11 @@ export function stageFight(s: Staging) {
       put(app, { hero: pick(to.hero), foe: pick(to.foe) }),
     );
   };
+  const due = keepForecast(app);
   if (!held) {
     s.draw();
     put(app, shown);
+    due();
     if (flown && box) fly(app, flown, box, aim);
     const had = new Set(from.hand.map((c) => c.id));
     deal(
@@ -95,6 +99,7 @@ export function stageFight(s: Staging) {
     act(scene.turn, Number.POSITIVE_INFINITY);
     settle(scene.turn);
   };
+  due();
   // Nothing on the old screen may be used any more. A click goes straight to the new one.
   const began = performance.now();
   const block = (e: Event) => {
@@ -147,6 +152,23 @@ export function stageFight(s: Staging) {
   later(scene.turn, turn);
 }
 
+// A forecast on show stays on the bar until the blow lands. Without it the health would seem to come back first.
+function keepForecast(app: HTMLElement) {
+  const kept = (["hero", "foe"] as const).flatMap((side) => {
+    const cut = app.querySelector<HTMLElement>(`.fighter.${side} .cut`);
+    if (!cut || !Number.parseFloat(cut.style.width)) return [];
+    const due = cut.cloneNode() as HTMLElement;
+    due.classList.replace("cut", "due");
+    cut.style.width = "0";
+    const next = app.querySelector(`.fighter.${side} .next`);
+    if (next) next.textContent = "";
+    return [{ side, due }];
+  });
+  return () => {
+    for (const { side, due } of kept)
+      app.querySelector(`.fighter.${side} .hp`)?.append(due);
+  };
+}
 const pick = (f: Vitals[Side]) => ({ hp: f.hp, max: f.max, block: f.block });
 export function apply(shown: Vitals, e: BattleEvent) {
   const f = shown[e.target];
@@ -155,6 +177,7 @@ export function apply(shown: Vitals, e: BattleEvent) {
     f.hp = Math.max(0, f.hp - e.n);
   if (e.op === "heal") f.hp = Math.min(f.max, f.hp + e.n);
   if (e.op === "block") f.block += e.n;
+  return f.hp;
 }
 function put(app: HTMLElement, v: Vitals) {
   app.querySelector(".battle")?.classList.toggle("danger", inDanger(v.hero));

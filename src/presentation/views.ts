@@ -1237,8 +1237,14 @@ function foresee(card: Element, forecast: Forecast) {
     next.textContent = words.join("　");
   }
 }
-const HOLD = 400; // ms after which a finger is only looking at a card, not playing it
-let pressed = 0;
+// A finger has to rest on a card for its forecast. A card looked at like this is not played.
+const HOLD = 300; // ms
+let holding: ReturnType<typeof setTimeout> | undefined,
+  looked = false;
+const leave = (e: Event) => {
+  clearTimeout(holding);
+  foresee(e.currentTarget as Element, null);
+};
 export function battleView(vm: BattleModel, on: Handlers) {
   const b = vm.battle;
   const intent = b.intent,
@@ -1374,23 +1380,32 @@ export function battleView(vm: BattleModel, on: Handlers) {
           c,
           {
             onclick: (e: PointerEvent) => {
-              // Holding a card shows its forecast without playing it.
-              if (e.pointerType === "touch" && e.timeStamp - pressed > HOLD)
-                return;
+              clearTimeout(holding);
+              if (e.pointerType === "touch" && looked) return;
               on.play(c.id);
             },
             onpointerdown: (e: PointerEvent) => {
-              pressed = e.timeStamp;
+              const el = e.currentTarget as Element;
+              clearTimeout(holding);
+              looked = false;
+              if (e.pointerType === "touch")
+                holding = setTimeout(() => {
+                  looked = true;
+                  foresee(el, c.forecast);
+                }, HOLD);
             },
-            onpointerenter: (e: Event) =>
-              foresee(e.currentTarget as Element, c.forecast),
-            onpointerleave: (e: Event) =>
-              foresee(e.currentTarget as Element, null),
-            onpointercancel: (e: Event) =>
-              foresee(e.currentTarget as Element, null),
-            onfocus: (e: Event) =>
-              foresee(e.currentTarget as Element, c.forecast),
-            onblur: (e: Event) => foresee(e.currentTarget as Element, null),
+            onpointerenter: (e: PointerEvent) => {
+              if (e.pointerType !== "touch")
+                foresee(e.currentTarget as Element, c.forecast);
+            },
+            onpointerleave: leave,
+            onpointercancel: leave,
+            onfocus: (e: Event) => {
+              // A tap also brings focus, but not the visible kind.
+              const el = e.currentTarget as Element;
+              if (el.matches(":focus-visible")) foresee(el, c.forecast);
+            },
+            onblur: leave,
             disabled: !c.ok,
             "data-card": c.id,
           },
