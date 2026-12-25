@@ -15,6 +15,7 @@ import type {
 } from "../simulation/project.ts";
 import type { Failure, MeansType, Offer } from "../types.ts";
 import { elapsed, icon, meteor, routeBend, starChart } from "./art.ts";
+import { backdrop } from "./backdrop.ts";
 import { type Attrs, type Children, h } from "./dom.ts";
 import { figure, portrait } from "./figure.ts";
 import { soundButton } from "./sound.ts";
@@ -1265,6 +1266,7 @@ export function battleView(vm: BattleModel, on: Handlers) {
     h(
       "div",
       { class: "arena" },
+      backdrop(vm.seeds.w, b.scene.medium, b.scene.place),
       side(b.hero, b.outcome === "lost" ? "hero fallen" : "hero"),
       h(
         "div",

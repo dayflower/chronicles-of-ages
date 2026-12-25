@@ -883,6 +883,7 @@ function battleView(ses: Session, def: Definition, b: Battle) {
     turn: b.turn,
     outcome: b.outcome,
     loop: b.notice === "loop",
+    scene: { medium: def.frame.medium.id, place: siteOfPlace(S, def.hero) },
     hero: {
       ...b.hero,
       name: nameOf(S, def.hero),
