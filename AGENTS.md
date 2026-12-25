@@ -31,22 +31,22 @@ Before finishing a change, run `npm test`, `npm run typecheck` and `npm run lint
 
 ## Layout
 
-| Path                       | Responsibility                                                                        |
-| -------------------------- | ------------------------------------------------------------------------------------- |
-| `src/main.ts`              | Game startup, screen transitions, turning input into commands                         |
-| `src/types.ts`             | Shared types                                                                          |
-| `src/core/`                | Random streams, typed state, conditions, physics, regression search. No DOM access    |
-| `src/data/`                | Semantic dictionary                                                                   |
-| `src/language/`            | Conjugation, naming, sentence building                                                |
-| `src/generation/`          | World generation, conflicts, endings, obstacles, validation, scoring                  |
-| `src/simulation/`          | Player actions, NPC reactions, session reducer, encounters, epilogue, view projection |
-| `src/combat/`              | Card and enemy definitions, battle state machine                                      |
-| `src/presentation/`        | Screens, theme and sound                                                              |
-| `src/presentation/avatar/` | Silhouette engine, ported from silhouette-lab. Keeps its line layout; Biome skips it  |
-| `src/persistence/`         | Saves                                                                                 |
-| `src/worker/`              | Background generation                                                                 |
-| `src/debug/`               | Laboratory (`debug.html`), listening room for the music (`bgm.html`, dev server only) |
-| `tests/`, `tools/`         | Tests, and the seed statistics tool                                                   |
+| Path                       | Responsibility                                                                                                                             |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/main.ts`              | Game startup, screen transitions, turning input into commands                                                                              |
+| `src/types.ts`             | Shared types                                                                                                                               |
+| `src/core/`                | Random streams, typed state, conditions, physics, regression search. No DOM access                                                         |
+| `src/data/`                | Semantic dictionary                                                                                                                        |
+| `src/language/`            | Conjugation, naming, sentence building                                                                                                     |
+| `src/generation/`          | World generation, conflicts, endings, obstacles, validation, scoring                                                                       |
+| `src/simulation/`          | Player actions, NPC reactions, session reducer, encounters, epilogue, view projection                                                      |
+| `src/combat/`              | Card and enemy definitions, battle state machine                                                                                           |
+| `src/presentation/`        | Screens, theme and sound                                                                                                                   |
+| `src/presentation/avatar/` | Silhouette engine, ported from silhouette-lab. Keeps its line layout; Biome skips it                                                       |
+| `src/persistence/`         | Saves                                                                                                                                      |
+| `src/worker/`              | Background generation                                                                                                                      |
+| `src/debug/`               | Laboratory (`debug.html`), listening room for the music (`bgm.html`) and gallery of battle scenery (`backdrop.html`), both dev server only |
+| `tests/`, `tools/`         | Tests, and the seed statistics tool                                                                                                        |
 
 The entry points are:
 

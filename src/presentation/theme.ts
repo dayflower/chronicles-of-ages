@@ -67,10 +67,27 @@ export function palette(
     good: readable([130, 0.35, light ? 0.3 : 0.7], worst, 4.8),
   };
 }
+// Every property that follows from the colours alone.
+export function themeVars(
+  v: Parameters<typeof palette>[0],
+): Record<string, string> {
+  // Lightness of portraits: card and silhouette, then the same for the sunken look of shades.
+  const lightness = v.light
+    ? { card: 0.86, figure: 0.56, "shade-card": 0.7, shade: 0.5 }
+    : { card: 0.34, figure: 0.7, "shade-card": 0.42, shade: 0.24 };
+  return {
+    ...Object.fromEntries(
+      Object.entries(palette(v)).map(([k, c]) => [`--${k}`, css(c)]),
+    ),
+    ...Object.fromEntries(
+      Object.entries(lightness).map(([k, l]) => [`--${k}-l`, String(l)]),
+    ),
+    "color-scheme": v.light ? "light" : "dark",
+  };
+}
 export function applyTheme(v: Visual) {
   const root = document.documentElement.style;
-  for (const [k, c] of Object.entries(palette(v)))
-    root.setProperty(`--${k}`, css(c));
+  for (const [k, x] of Object.entries(themeVars(v))) root.setProperty(k, x);
   const c = encodeURIComponent(css([v.accent, 0.4, 0.5]));
   const w = Math.round(14 + v.geometry * 16),
     shapes = [
@@ -83,14 +100,6 @@ export function applyTheme(v: Visual) {
     "--pattern",
     `url("data:image/svg+xml,${`<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${w}' fill='none' stroke='`.replace(/</g, "%3C").replace(/>/g, "%3E")}${c}${`' stroke-opacity='.13'>${shapes}</svg>`.replace(/</g, "%3C").replace(/>/g, "%3E")}")`,
   );
-  // Lightness of portraits: card and silhouette, then the same for the sunken look of shades.
-  for (const [k, l] of Object.entries(
-    v.light
-      ? { card: 0.86, figure: 0.56, "shade-card": 0.7, shade: 0.5 }
-      : { card: 0.34, figure: 0.7, "shade-card": 0.42, shade: 0.24 },
-  ))
-    root.setProperty(`--${k}-l`, String(l));
-  document.documentElement.style.colorScheme = v.light ? "light" : "dark";
 }
 export function clearTheme() {
   document.documentElement.removeAttribute("style");

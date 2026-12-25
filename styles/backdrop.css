@@ -1,0 +1,64 @@
+.gallery {
+  padding: 16px;
+  display: grid;
+  gap: 14px;
+}
+.gallery h1,
+.gallery p {
+  margin: 0;
+}
+.gallery h1 {
+  font: 1.4rem var(--serif);
+}
+.gallery .picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+}
+.gallery .picks input[type="text"] {
+  width: 8em;
+  min-height: 44px;
+  margin-left: 0.5em;
+  padding: 0 0.7em;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.gallery button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.gallery .tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr));
+  gap: 14px;
+}
+.gallery .tiles.one {
+  grid-template-columns: 1fr;
+}
+.gallery figure {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  overflow: hidden;
+}
+.gallery figcaption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--panel);
+}
+.gallery .arena {
+  height: 330px;
+}
+.gallery .one .arena {
+  height: max(330px, 100dvh - 260px);
+}
+.gallery .tiles:not(.one) .fighter svg {
+  height: 110px;
+}
