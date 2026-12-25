@@ -166,10 +166,24 @@ test("the whole interface can be driven from the title into play, menus and comb
     assert.ok(b, t);
     return b;
   };
+  const portraits = () => app.querySelectorAll(".portrait");
+  assert.equal(portraits().length, 1, "the hero heads the goal tab");
+  const hero = portraits()[0].querySelector("path")?.attrs.d;
   press(named("人物"));
+  const met = app.querySelectorAll(".person").length;
+  assert.ok(met > 0);
+  assert.equal(portraits().length, met);
+  const faces = portraits().map((p) => p.querySelector("path")?.attrs.d);
   press(named("相関図"));
   const chart = app.querySelector(".relations");
   assert.ok(chart);
+  assert.deepEqual(
+    chart
+      .querySelectorAll(".portrait")
+      .map((p) => p.querySelector("path")?.attrs.d),
+    [hero, ...faces],
+    "everyone looks the same wherever they appear",
+  );
   for (const p of chart.querySelectorAll(".node")) {
     press(p);
     assert.equal(p.attrs["aria-pressed"], "true");

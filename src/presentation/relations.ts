@@ -2,20 +2,12 @@
 
 import type { BondModel, FieldModel } from "../simulation/project.ts";
 import { h } from "./dom.ts";
-import { figure, toneOf } from "./figure.ts";
+import { bust, CARD, FRAME, toneOf } from "./figure.ts";
 
 interface Point {
   x: number;
   y: number;
 }
-const CARD = { w: 48, h: 56 }; // portrait of a person
-const FRAME = {
-  x: -CARD.w / 2,
-  y: -CARD.h / 2,
-  width: CARD.w,
-  height: CARD.h,
-  rx: 8,
-};
 
 // Orders people around the circle so that ties are short and seldom cross. Swaps pairs until nothing improves.
 export function arrange(ids: string[], ties: [string, string][]): string[] {
@@ -200,18 +192,7 @@ export function relationChart(vm: FieldModel, width: number) {
   const nodes = cast.map((p) => {
     const { x, y } = at(p.id),
       half = halfName(p.id) + 2;
-    const face = figure(vm.seeds.w, p.look, p.name),
-      // Busts stand on the lower edge of the card; weapons and spirits float in the middle.
-      floats = ["blade", "spirit"].includes(p.look.sapient ?? ""),
-      size = floats ? 44 : 54,
-      tone = toneOf(p.look);
-    for (const [k, v] of Object.entries({
-      x: -size / 2,
-      y: floats ? -size / 2 : CARD.h / 2 - size + 3, // busts end a little above their box
-      width: size,
-      height: size,
-    }))
-      face.setAttribute(k, String(v));
+    const tone = toneOf(p.look);
     const press = () => choose(chosen === p.id ? null : p.id);
     const el = h(
       "g",
@@ -232,7 +213,11 @@ export function relationChart(vm: FieldModel, width: number) {
         "g",
         { class: `portrait${tone.class}`, style: tone.style },
         h("rect", { class: "card-face", ...FRAME }),
-        h("g", { "clip-path": "url(#portrait)" }, face),
+        h(
+          "g",
+          { "clip-path": "url(#portrait)" },
+          bust(vm.seeds.w, p.look, p.name),
+        ),
         h("rect", { class: "ring", ...FRAME }),
       ),
       h(

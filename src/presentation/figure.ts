@@ -176,6 +176,51 @@ export function figure(
   );
 }
 
+// Portrait card, centred on the origin.
+export const CARD = { w: 48, h: 56 };
+export const FRAME = {
+  x: -CARD.w / 2,
+  y: -CARD.h / 2,
+  width: CARD.w,
+  height: CARD.h,
+  rx: 8,
+};
+// The figure at its place on the card. Whoever draws the card has to clip it.
+export function bust(world: number, look: Look, name: string) {
+  const face = figure(world, look, name),
+    // Busts stand on the lower edge of the card; weapons and spirits float in the middle.
+    floats = ["blade", "spirit"].includes(look.sapient ?? ""),
+    size = floats ? 44 : 54;
+  for (const [k, v] of Object.entries({
+    x: -size / 2,
+    y: floats ? -size / 2 : CARD.h / 2 - size + 3, // busts end a little above their box
+    width: size,
+    height: size,
+  }))
+    face.setAttribute(k, String(v));
+  return face;
+}
+// A card on its own, to go beside the name. Decorative, since the name says who it is.
+export function portrait(
+  world: number,
+  look: Look,
+  name: string,
+  dead = false,
+) {
+  const tone = toneOf(look);
+  return h(
+    "svg",
+    {
+      class: `portrait${tone.class}${dead ? " dead" : ""}`,
+      style: tone.style,
+      viewBox: `${FRAME.x} ${FRAME.y} ${CARD.w} ${CARD.h}`,
+      "aria-hidden": "true",
+    },
+    h("rect", { class: "card-face", ...FRAME }),
+    bust(world, look, name),
+  );
+}
+
 const circle = (x: number, y: number, r: number) =>
   `M${x - r} ${y}a${r} ${r} 0 1 0 ${r * 2} 0a${r} ${r} 0 1 0 ${-r * 2} 0z`;
 

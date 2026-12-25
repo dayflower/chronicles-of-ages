@@ -439,6 +439,25 @@ progress {
   display: grid;
   gap: 3px;
 }
+.person {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+.person > div {
+  display: grid;
+  gap: 3px;
+}
+.person > .portrait {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 9px;
+}
+.person > .dead {
+  opacity: 0.55;
+}
 .leaf::before {
   content: "未　";
   color: var(--dim);

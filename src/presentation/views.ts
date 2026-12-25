@@ -15,7 +15,7 @@ import type {
 import type { Failure, MeansType, Offer } from "../types.ts";
 import { icon, meteor, routeBend, starChart } from "./art.ts";
 import { type Attrs, type Children, h } from "./dom.ts";
-import { figure } from "./figure.ts";
+import { figure, portrait } from "./figure.ts";
 
 export type TabName = "goal" | "deck" | "items" | "people" | "log";
 export interface UiState {
@@ -636,11 +636,20 @@ function goalPane(vm: FieldModel) {
     h(
       "section",
       {},
-      h("h2", {}, `${vm.hero.role}の${vm.hero.name}`),
       h(
-        "p",
-        { class: "dim small" },
-        `${vm.hero.body}${vm.hero.ailing ? "。体の具合がよくない" : ""}`,
+        "div",
+        { class: "person" },
+        portrait(vm.seeds.w, vm.hero.look, vm.hero.name),
+        h(
+          "div",
+          {},
+          h("h2", {}, `${vm.hero.role}の${vm.hero.name}`),
+          h(
+            "p",
+            { class: "dim small" },
+            `${vm.hero.body}${vm.hero.ailing ? "。体の具合がよくない" : ""}`,
+          ),
+        ),
       ),
       vm.wishes.map((w) =>
         h(
@@ -744,19 +753,24 @@ const peoplePane = (vm: FieldModel, on: Handlers) => [
     vm.people.map((p) =>
       h(
         "div",
-        { class: "entry" },
-        h("strong", {}, `${p.role}の${p.name}`),
+        { class: "entry person" },
+        portrait(vm.seeds.w, p.look, p.name, !p.alive),
         h(
-          "span",
-          { class: "small dim" },
-          [p.body, p.gender, ...p.office, ...p.ties].join("／"),
-        ),
-        h(
-          "span",
-          { class: "small" },
-          p.alive
-            ? `${p.feeling}${p.place ? `。最後に知った居場所は${p.place}` : ""}`
-            : "もうこの世にいない",
+          "div",
+          {},
+          h("strong", {}, `${p.role}の${p.name}`),
+          h(
+            "span",
+            { class: "small dim" },
+            [p.body, p.gender, ...p.office, ...p.ties].join("／"),
+          ),
+          h(
+            "span",
+            { class: "small" },
+            p.alive
+              ? `${p.feeling}${p.place ? `。最後に知った居場所は${p.place}` : ""}`
+              : "もうこの世にいない",
+          ),
         ),
       ),
     ),
