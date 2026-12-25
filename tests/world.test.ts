@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { evaluate, refsOf } from "../src/core/expr.ts";
 import { canonical } from "../src/core/rng.ts";
+import { GENERATOR_VERSION } from "../src/core/version.ts";
 import { replay } from "../src/debug/inspect.ts";
 import {
   buildCandidate,
@@ -15,7 +16,7 @@ import { walk, world } from "./helpers.ts";
 
 test("same version, seeds and commands reproduce state and history", () => {
   const a = world(3),
-    again = buildCandidate(1, 3, a.candidate, a.attempt);
+    again = buildCandidate(GENERATOR_VERSION, 3, a.candidate, a.attempt);
   assert.equal(
     canonical({ ...again, report: 0 }),
     canonical({ ...a, report: 0 }),
@@ -115,7 +116,7 @@ test("the worker client asks for the requested world and falls back when workers
     had = globalThis.Worker,
     sent: unknown[] = [];
   try {
-    const answer = { ok: false, version: 1, failures: [] };
+    const answer = { ok: false, version: GENERATOR_VERSION, failures: [] };
     globalThis.Worker = class {
       onmessage(_e: unknown) {}
       terminate() {}
@@ -126,8 +127,11 @@ test("the worker client asks for the requested world and falls back when workers
         );
       }
     } as unknown as typeof Worker;
-    assert.equal(await requestWorld(1, 9, () => {}).promise, answer);
-    assert.deepEqual(sent, [{ version: 1, seed: 9 }]);
+    assert.equal(
+      await requestWorld(GENERATOR_VERSION, 9, () => {}).promise,
+      answer,
+    );
+    assert.deepEqual(sent, [{ version: GENERATOR_VERSION, seed: 9 }]);
     globalThis.Worker = class {
       onerror(_e: unknown) {}
       terminate() {}
@@ -135,7 +139,7 @@ test("the worker client asks for the requested world and falls back when workers
         queueMicrotask(() => this.onerror({ message: "no modules" }));
       }
     } as unknown as typeof Worker;
-    const r = await requestWorld(1, 3, () => {}).promise;
+    const r = await requestWorld(GENERATOR_VERSION, 3, () => {}).promise;
     assert.ok(r.ok);
     assert.equal(canonical(r.definition), canonical(world(3)));
   } finally {

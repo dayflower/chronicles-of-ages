@@ -9,6 +9,7 @@ import {
 } from "node:worker_threads";
 import { normalize } from "../src/core/expr.ts";
 import { canonical, derive } from "../src/core/rng.ts";
+import { GENERATOR_VERSION } from "../src/core/version.ts";
 import { generate } from "../src/generation/generate.ts";
 import { situations, start } from "../src/simulation/session.ts";
 import type { Expr, State } from "../src/types.ts";
@@ -33,7 +34,7 @@ export function abstract(S: State, expr: Expr) {
 type Row = ReturnType<typeof measure>;
 function measure(w: number) {
   const t = performance.now(),
-    g = generate(1, w),
+    g = generate(GENERATOR_VERSION, w),
     ms = Math.round(performance.now() - t);
   if (!g.ok)
     return {

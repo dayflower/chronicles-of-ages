@@ -1,5 +1,6 @@
 import { type Rng, stream } from "../src/core/rng.ts";
 import { applyOp, emptyState } from "../src/core/state.ts";
+import { GENERATOR_VERSION } from "../src/core/version.ts";
 import { generate } from "../src/generation/generate.ts";
 import { project } from "../src/simulation/project.ts";
 import { reduce } from "../src/simulation/session.ts";
@@ -18,7 +19,7 @@ const cache = new Map<number, Definition>();
 export function world(seed: number) {
   const known = cache.get(seed);
   if (known) return known;
-  const g = generate(1, seed);
+  const g = generate(GENERATOR_VERSION, seed);
   if (!g.ok) throw new Error(`seed ${seed} failed`);
   cache.set(seed, g.definition);
   return g.definition;

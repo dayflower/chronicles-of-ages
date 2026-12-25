@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { stream } from "../src/core/rng.ts";
 
 type Listener = (e: object) => unknown;
 class Node {
@@ -187,7 +188,7 @@ test("the whole interface can be driven from the title into play, menus and comb
   assert.equal(app.querySelector(".relations"), null);
   press(named("目的"));
   const seen = new Set();
-  let n = 7;
+  const r = stream("ui-test");
   for (let i = 0; i < 1100; i++) {
     for (const k of ["battle", "dialog", "trade", "epilogue", "sheet", "hand"])
       if (app.querySelector(`.${k}`)) seen.add(k);
@@ -196,13 +197,15 @@ test("the whole interface can be driven from the title into play, menus and comb
       /undefined|NaN|\[object|null/,
       "no leaked values",
     );
-    const list = buttons().filter(
+    // Places on the map are not buttons, but they alone reopen a closed place sheet.
+    const places = app.querySelectorAll(".node").filter((e) => "click" in e.on);
+    const list = [...buttons(), ...places].filter(
       (b) =>
+        "click" in b.on && // the submit button of a trade has no handler of its own
         !/タイトルへ|検査室|書き出す|別の世界|世界シードだけ|共有URL|シードをコピー|始め直す|プレイシードだけ|見届ける|相関図/.test(
           b.textContent,
         ),
     );
-    n = Math.imul(n, 48271) >>> 0;
     const inBox = app.querySelectorAll(".dialog").at(-1);
     const pool = inBox
       ? list.filter((b) => {
@@ -212,9 +215,25 @@ test("the whole interface can be driven from the title into play, menus and comb
         })
       : list;
     assert.ok(pool.length, "there is always something to press");
-    const fight =
-      i % 4 === 0 && pool.find((b) => /^戦い|戦いを始める/.test(b.textContent));
-    press(fight || pool[n % pool.length]);
+    // Head for the screens not seen yet, and look around in the menus only now and then.
+    const wanted = pool.filter(
+      (b) =>
+        (!seen.has("battle") && /と戦|戦い/.test(b.textContent)) ||
+        (!seen.has("trade") && /取引/.test(b.textContent)),
+    );
+    const story = pool.filter(
+      (b) =>
+        !/^(目的|山札|持ち物|人物|記録|地図|メニュー)$/.test(b.textContent),
+    );
+    press(
+      r.pick(
+        wanted.length && r.chance(0.5)
+          ? wanted
+          : story.length && r.chance(0.8)
+            ? story
+            : pool,
+      ),
+    );
     if (i % 40 === 0) await settle(1);
   }
   for (const k of ["battle", "dialog", "trade", "sheet", "hand"])
