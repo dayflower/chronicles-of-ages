@@ -23,6 +23,7 @@ import {
   to,
 } from "../core/state.ts";
 import {
+  bondOf,
   capText,
   endingText,
   frameOf,
@@ -88,6 +89,7 @@ export type MapModel = ReturnType<typeof mapView>;
 export type PendingView = NonNullable<ReturnType<typeof pendingView>>;
 export type ActionModel = ReturnType<typeof actionView>;
 export type EndingModel = ReturnType<typeof endingViews>[number];
+export type BondModel = ReturnType<typeof bondViews>[number];
 export type ExitModel = ReturnType<typeof exits>[number];
 
 export function project(
@@ -127,9 +129,15 @@ function fieldModel(ses: Session, def: Definition, events: Situation[]) {
     ...head(ses, def),
     notice: ses.notice,
     hero: {
+      id: hero,
       name: H.name,
       role: H.roleWord,
       body: bodyWord(def, H.sapient),
+      sapient: H.sapient,
+      gender: genderWord(S, hero),
+      ties: [...new Set(H.ties.map((t) => t.to))]
+        .filter((q) => seen.has(q))
+        .map((q) => tieText(S, hero, q, n(q))),
       coin: def.frame.coin
         ? { name: def.frame.coin, n: prop(S, hero, "coin") ?? 0 }
         : null,
@@ -195,6 +203,7 @@ function fieldModel(ses: Session, def: Definition, events: Situation[]) {
             ? n(placeOf(S, p))
             : null,
         feeling: feelWord(feels(S, p, hero)),
+        tone: feelTone(feels(S, p, hero)),
         gender: genderWord(S, p),
         ties: [...new Set(asPerson(S, p).ties.map((t) => t.to))]
           .filter((q) => q === hero || seen.has(q))
@@ -203,6 +212,7 @@ function fieldModel(ses: Session, def: Definition, events: Situation[]) {
           .filter((r) => seen.has(r.from))
           .map((r) => n(r.from)),
       })),
+    bonds: bondViews(S, hero, seen),
     records: ofKind(S, "info")
       .filter((i) => known(S, i))
       .map((i) => ({
@@ -236,16 +246,30 @@ const bodyWord = (def: Definition, id: string) =>
   (def.frame.sapients.find((s) => s.id === id) as Sapient).word;
 const feelWord = (v: number) =>
   v >= 60
-    ? "深く信頼している"
+    ? "あなたを深く信頼している"
     : v >= 30
-      ? "親しみを感じている"
+      ? "あなたに親しみを感じている"
       : v >= 10
-        ? "好ましく思っている"
+        ? "あなたを好ましく思っている"
         : v > -15
-          ? "様子を見ている"
+          ? "あなたの様子を見ている"
           : v > -45
-            ? "警戒している"
-            : "敵意を抱いている";
+            ? "あなたを警戒している"
+            : "あなたに敵意を抱いている";
+const feelTone = (v: number): "good" | "even" | "bad" =>
+  v >= 10 ? "good" : v > -15 ? "even" : "bad";
+// Ties between the hero and the people met so far. How others feel about each other is not shown.
+function bondViews(S: State, hero: string, seen: Set<string>) {
+  const met = ofKind(S, "person").filter(
+    (p) => p === hero || (!ent(S, p).historic && seen.has(p)),
+  );
+  return met.flatMap((a, i) =>
+    met.slice(i + 1).flatMap((b) => {
+      const bond = bondOf(S, a, b);
+      return bond ? [{ a, b, ...bond }] : [];
+    }),
+  );
+}
 
 function exits(ses: Session, here: string, seen: Set<string>) {
   const S = ses.S;

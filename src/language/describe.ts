@@ -334,6 +334,44 @@ export function tieWord(S: State, p: string, q: string) {
     return "恋人";
   return kinds.includes("formerLover") ? "かつての恋人" : null;
 }
+// The tie between two people as a whole, for the relationship chart. `longing` lists those whose love is not returned.
+export function bondOf(S: State, p: string, q: string) {
+  const mine = tiesTo(S, p, q),
+    yours = tiesTo(S, q, p),
+    both = [...mine, ...yours];
+  if (!both.length) return null;
+  const lovers = mine.includes("loves") && yours.includes("loves");
+  const longing = lovers
+    ? []
+    : [
+        ...(mine.includes("loves") ? [p] : []),
+        ...(yours.includes("loves") ? [q] : []),
+      ];
+  const kin = both.find((k) => k !== "loves" && k !== "formerLover");
+  const former = both.includes("formerLover");
+  const [kind, label] = kin
+    ? ([
+        "kin",
+        kin === "relative"
+          ? "縁者"
+          : kin === "parent" || kin === "child"
+            ? "親子"
+            : "きょうだい",
+      ] as const)
+    : lovers
+      ? (["lovers", "恋人"] as const)
+      : former
+        ? (["former", "かつての恋人"] as const)
+        : (["longing", "片思い"] as const);
+  return {
+    kind,
+    label,
+    longing,
+    strained:
+      (kin !== undefined || lovers) &&
+      (feels(S, p, q) < 0 || feels(S, q, p) < 0),
+  };
+}
 // One line about p's side of the tie to q, who is called `other`.
 export function tieText(S: State, p: string, q: string, other: string) {
   const word = tieWord(S, p, q),

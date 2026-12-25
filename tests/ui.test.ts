@@ -106,6 +106,7 @@ Object.assign(globalThis, {
     },
   },
   addEventListener() {},
+  innerWidth: 1280,
 });
 const settle = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const buttons = () =>
@@ -139,6 +140,32 @@ test("the whole interface can be driven from the title into play, menus and comb
   );
   assert.equal(location.hash, "#v=1&w=8&p=5");
   assert.match(app.textContent, /手立て/);
+  const named = (t: string) => {
+    const b = buttons().find((x) => x.textContent === t);
+    assert.ok(b, t);
+    return b;
+  };
+  press(named("人物"));
+  press(named("相関図"));
+  const chart = app.querySelector(".relations");
+  assert.ok(chart);
+  for (const p of chart.querySelectorAll(".node")) {
+    press(p);
+    assert.equal(p.attrs["aria-pressed"], "true");
+    assert.match(chart.textContent, /／/);
+    assert.doesNotMatch(chart.textContent, /undefined|NaN|null/);
+    for (const e of chart.all())
+      assert.doesNotMatch(Object.values(e.attrs).join(), /undefined|NaN/);
+  }
+  const close = app
+    .querySelectorAll(".dialog")
+    .at(-1)
+    ?.querySelectorAll("button")
+    .find((b) => b.textContent === "✕");
+  assert.ok(close);
+  press(close);
+  assert.equal(app.querySelector(".relations"), null);
+  press(named("目的"));
   const seen = new Set();
   let n = 7;
   for (let i = 0; i < 1100; i++) {
@@ -151,7 +178,7 @@ test("the whole interface can be driven from the title into play, menus and comb
     );
     const list = buttons().filter(
       (b) =>
-        !/タイトルへ|検査室|書き出す|別の世界|世界シードだけ|共有URL|シードをコピー|始め直す|プレイシードだけ|見届ける/.test(
+        !/タイトルへ|検査室|書き出す|別の世界|世界シードだけ|共有URL|シードをコピー|始め直す|プレイシードだけ|見届ける|相関図/.test(
           b.textContent,
         ),
     );

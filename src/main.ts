@@ -19,6 +19,7 @@ import { paintTerrain } from "./presentation/art.ts";
 import { cue, setMuted, setVoice, unlock } from "./presentation/audio.ts";
 import { h } from "./presentation/dom.ts";
 import { hosted, saveFile } from "./presentation/host.ts";
+import { relationChart } from "./presentation/relations.ts";
 import { applyTheme, clearTheme } from "./presentation/theme.ts";
 import * as view from "./presentation/views.ts";
 import { project } from "./simulation/project.ts";
@@ -237,6 +238,7 @@ const on: view.Handlers = {
   title: toTitle,
   another: () => generateWorld(newSeed(), null),
   menu: () => showMenu(),
+  relations: () => showRelations(),
   toast,
   tab: (k) => {
     if (k === null) ui.side = false;
@@ -358,6 +360,19 @@ async function copy(text: string) {
       );
     render();
   }
+}
+function showRelations() {
+  overlay = () => {
+    const vm = project(ses, def);
+    return view.modal(
+      "相関図",
+      vm.mode === "field"
+        ? [relationChart(vm, Math.min(576, innerWidth - 32))]
+        : [],
+      closeOverlay,
+    );
+  };
+  render();
 }
 function showMenu() {
   const link = `${location.origin}${location.pathname}${shareHash({ v: def.version, w: def.worldSeed, p: ses.playSeed })}`;

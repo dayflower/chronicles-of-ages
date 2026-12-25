@@ -299,6 +299,88 @@ progress {
   display: none;
 }
 
+/* Relationship chart */
+.relations {
+  display: grid;
+  gap: 10px;
+}
+.relations > svg {
+  width: 100%;
+  height: auto;
+}
+.relations .feeling,
+.relations .tie {
+  fill: none;
+}
+.relations .feeling {
+  stroke: var(--dim);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 5;
+  opacity: 0.8;
+}
+.relations .feeling.good {
+  stroke: var(--good);
+  stroke-dasharray: none;
+}
+.relations .feeling.bad {
+  stroke: var(--bad);
+  stroke-dasharray: 8 5;
+}
+.relations .tie {
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+.relations .tie.lovers,
+.relations .tie.longing {
+  stroke: var(--accent);
+}
+.relations .tie.former {
+  stroke: var(--dim);
+  stroke-dasharray: 10 6;
+}
+.relations .tie.strained {
+  stroke: var(--bad);
+}
+.relations .tie .head {
+  fill: var(--accent);
+  stroke: none;
+}
+.relations svg text {
+  font-family: var(--serif);
+  fill: var(--ink);
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+}
+.relations .label {
+  pointer-events: none;
+}
+.relations .ring {
+  fill: var(--bg);
+  stroke: var(--dim);
+  stroke-width: 2;
+}
+.relations .hero .ring {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+.relations .chosen .ring {
+  stroke: var(--ink);
+  stroke-width: 4;
+}
+.relations .dead {
+  opacity: 0.55;
+}
+.relations svg .faint {
+  opacity: 0.2;
+}
+.relations .legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+
 /* Place sheet and dialogs */
 .sheet {
   position: absolute;

@@ -46,6 +46,7 @@ export interface Handlers extends MapHandlers {
   menu(): void;
   toast(text: string): void;
   tab(name: TabName | null): void;
+  relations(): void;
   open(event: string): void;
   close(): void;
   trade(action: string | null): void;
@@ -250,7 +251,7 @@ export function fieldView(vm: FieldModel, ui: UiState, on: Handlers) {
     items: itemPane,
     people: peoplePane,
     log: logPane,
-  }[ui.tab](vm);
+  }[ui.tab](vm, on);
   return h(
     "main",
     { class: "field" },
@@ -677,8 +678,13 @@ const itemPane = (vm: FieldModel) => [
       : h("p", { class: "dim" }, "手元には何もない。"),
   ),
 ];
-const peoplePane = (vm: FieldModel) => [
-  h("h2", {}, "出会った人々"),
+const peoplePane = (vm: FieldModel, on: Handlers) => [
+  h(
+    "div",
+    { class: "row" },
+    h("h2", { class: "grow" }, "出会った人々"),
+    vm.people.length > 0 && h("button", { onclick: on.relations }, "相関図"),
+  ),
   h(
     "div",
     {},
@@ -696,7 +702,7 @@ const peoplePane = (vm: FieldModel) => [
           "span",
           { class: "small" },
           p.alive
-            ? `あなたを${p.feeling}${p.place ? `。最後に知った居場所は${p.place}` : ""}`
+            ? `${p.feeling}${p.place ? `。最後に知った居場所は${p.place}` : ""}`
             : "もうこの世にいない",
         ),
       ),

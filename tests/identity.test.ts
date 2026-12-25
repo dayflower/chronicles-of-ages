@@ -17,7 +17,13 @@ import {
   buildPeople,
   buildPlaces,
 } from "../src/generation/structure.ts";
-import { tieText, tieWord, valueReason } from "../src/language/describe.ts";
+import {
+  bondOf,
+  tieText,
+  tieWord,
+  valueReason,
+} from "../src/language/describe.ts";
+import { arrange } from "../src/presentation/relations.ts";
 import { project } from "../src/simulation/project.ts";
 import { start } from "../src/simulation/session.ts";
 import type { State, TieKind } from "../src/types.ts";
@@ -131,6 +137,15 @@ test("ties read from the right side", () => {
     "dのかつての恋人（今も想いを寄せている）",
   );
   assert.equal(tieText(S, "d", "a", "a"), "aのかつての恋人");
+  assert.deepEqual(bondOf(S, "b", "a"), {
+    kind: "kin",
+    label: "親子",
+    longing: [],
+    strained: true,
+  });
+  assert.equal(bondOf(S, "a", "c")?.kind, "lovers");
+  assert.deepEqual(bondOf(S, "d", "a")?.longing, ["a"]);
+  assert.equal(bondOf(S, "b", "c"), null);
   const reason = (type: "kin" | "bond", who: string, holder: string) =>
     valueReason(
       S,
@@ -141,6 +156,8 @@ test("ties read from the right side", () => {
   assert.equal(reason("bond", "c", "a"), "cはaの恋人だ");
   // Whoever is loved from afar is not told.
   asPerson(S, "c").ties = [];
+  assert.equal(bondOf(S, "c", "a")?.kind, "longing");
+  assert.deepEqual(bondOf(S, "c", "a")?.longing, ["a"]);
   assert.equal(tieText(S, "a", "c", "c"), "cに想いを寄せている");
   assert.equal(tieWord(S, "a", "c"), null);
   assert.equal(reason("bond", "a", "c"), "aはcにとって大切な相手だ");
@@ -160,6 +177,7 @@ test("the view names only people already met", () => {
     const met = new Set([hero, ...vm.people.map((x) => x.id)]);
     const view = vm.people.find((x) => x.id === p);
     assert.ok(view?.gender);
+    for (const b of vm.bonds) assert.ok(met.has(b.a) && met.has(b.b));
     assert.equal(
       view.ties.length,
       new Set(
@@ -169,4 +187,20 @@ test("the view names only people already met", () => {
       ).size,
     );
   }
+});
+
+test("the chart keeps related people next to each other", () => {
+  const ids = ["a", "b", "c", "d", "e", "f"];
+  const order = arrange(ids, [
+    ["a", "d"],
+    ["d", "b"],
+    ["c", "f"],
+  ]);
+  assert.deepEqual([...order].sort(), ids);
+  const gap = (x: string, y: string) => {
+    const g = Math.abs(order.indexOf(x) - order.indexOf(y));
+    return Math.min(g, ids.length - g);
+  };
+  assert.deepEqual([gap("a", "d"), gap("d", "b"), gap("c", "f")], [1, 1, 1]);
+  assert.deepEqual(arrange([], []), []);
 });
