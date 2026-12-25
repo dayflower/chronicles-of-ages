@@ -20,6 +20,7 @@ import {
   goalText,
   infoText,
   nameOf,
+  phrase,
   reasonText,
   sentence,
   withRole,
@@ -149,6 +150,9 @@ export function historyText(ses: Session, def: Definition, c: Change) {
   else if (c.kind === "finalize")
     t = `${n(def.hero)}が、${n(c.place)}で事の行方を見届けた`;
   else if (c.kind === "go") t = `${n(c.actor)}が${n(destination(c))}へ向かった`;
+  else if (own && c.kind === "learn")
+    // What the player learns reads as their own discovery, so the hero is not named.
+    t = how + phrase(S, def, { ...c, target: c.target as string }, "past");
   else {
     const doer = { ...c, target: c.target as string };
     if (own && ["staff", "recruit", "part"].includes(c.kind))
