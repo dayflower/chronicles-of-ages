@@ -950,6 +950,9 @@ button.card:disabled {
   .backdrop .mote {
     display: none;
   }
+  .hp > .cut {
+    animation: none;
+  }
   .intent.lethal {
     animation: none;
     outline: 3px solid var(--bad);
@@ -966,6 +969,7 @@ button.card:disabled {
   width: auto;
 }
 .hp {
+  --life: var(--good);
   width: min(300px, 100%);
   height: 14px;
   background: var(--bg);
@@ -979,7 +983,7 @@ button.card:disabled {
   inset: 0 auto 0 0;
 }
 .hp > i {
-  background: var(--good);
+  background: var(--life);
   transition: width 0.15s;
 }
 .hp > b {
@@ -987,8 +991,8 @@ button.card:disabled {
   opacity: 0.7;
   transition: width 0.45s 0.25s;
 }
-.foe .hp > i {
-  background: var(--bad);
+.foe .hp {
+  --life: var(--bad);
 }
 .fighter.fallen > svg {
   opacity: 0;
@@ -1135,21 +1139,23 @@ button.card:disabled {
 .gauge .next:empty {
   display: none;
 }
+/* The health at stake is a faded stretch of the bar, with a bright edge where the health will end up. */
 .hp > .cut,
 .hp > .due {
-  background: repeating-linear-gradient(
-    -45deg,
-    var(--ink) 0 4px,
-    var(--bg) 4px 8px
-  );
+  background: color-mix(in srgb, var(--life) 38%, var(--bg));
+  box-shadow: inset 2px 0 var(--ink);
 }
 .hp > .cut.gain,
 .hp > .due.gain {
-  background: repeating-linear-gradient(
-    -45deg,
-    var(--good) 0 4px,
-    var(--bg) 4px 8px
-  );
+  box-shadow: inset -2px 0 var(--ink);
+}
+.hp > .cut {
+  animation: waver 0.8s ease-in-out infinite alternate;
+}
+@keyframes waver {
+  to {
+    opacity: 0.55;
+  }
 }
 .hud {
   display: flex;
