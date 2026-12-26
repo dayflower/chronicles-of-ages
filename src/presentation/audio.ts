@@ -1,24 +1,30 @@
 // Plays the cues of a world. The context starts only after a user gesture.
 import { type Rng, stream } from "../core/rng.ts";
 import {
+  type Beep,
   type Cue,
   type CueName,
   type CueWorld,
   design,
+  type Hiss,
   type Kit,
   kitOf,
-  type Layer,
+  type Sound,
   vary,
 } from "./cues.ts";
 import { startMusic } from "./music.ts";
 
-// Plays layers on any audio context, including an offline one.
+const FRAME = 1 / 60; // old chips change pitch and level only once per frame
+// Narrow reeds carry less sound at the same peak.
+const FILL = { 0.125: 1.8, 0.25: 1.3, 0.5: 0.8 };
+
+// Plays sounds on any audio context, including an offline one.
 export class CuePlayer {
   readonly kit: Kit;
   private ctx: BaseAudioContext;
   private out: GainNode;
-  private room: ConvolverNode;
-  private hiss: AudioBuffer;
+  private reed: PeriodicWave;
+  private grit: AudioBuffer;
   private chance: Rng;
 
   constructor(ctx: BaseAudioContext, target: AudioNode, world: CueWorld) {
@@ -27,78 +33,117 @@ export class CuePlayer {
     this.chance = stream(world.version, world.worldSeed, "cue", "vary");
     this.out = ctx.createGain();
     this.out.connect(target);
-    this.hiss = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-    const r = stream(world.version, world.worldSeed, "cue", "hiss"),
-      data = this.hiss.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = r.next() * 2 - 1;
-    // The room: a tail of fading noise, dense enough that no single echo stands out.
-    const [length, wet] = this.kit.material.room,
-      size = Math.ceil(length * ctx.sampleRate),
-      tail = ctx.createBuffer(1, size, ctx.sampleRate),
-      fade = tail.getChannelData(0),
-      dull = ctx.createBiquadFilter(),
-      send = ctx.createGain();
-    for (let i = 0; i < size; i++)
-      fade[i] = (r.next() * 2 - 1) * (1 - i / size) * 0.003 ** (i / size);
-    this.room = ctx.createConvolver();
-    this.room.buffer = tail;
-    dull.type = "lowpass";
-    dull.frequency.value = 3200;
-    send.gain.value = wet;
-    this.out.connect(send).connect(dull).connect(this.room).connect(target);
+    const size = 32,
+      real = new Float32Array(size),
+      imag = new Float32Array(size);
+    for (let n = 1; n < size; n++)
+      real[n] = (2 / (n * Math.PI)) * Math.sin(n * Math.PI * this.kit.duty);
+    this.reed = ctx.createPeriodicWave(real, imag);
+    this.grit = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const r = stream(world.version, world.worldSeed, "cue", "grit"),
+      data = this.grit.getChannelData(0);
+    // Each value is held for a while, which gives the grain of old noise channels.
+    for (let i = 0; i < data.length; i++)
+      data[i] = i % 6 ? data[i - 1] : r.next() * 2 - 1;
   }
 
   // Lets go of the output. The player cannot be used afterwards.
   end() {
     this.out.disconnect();
-    this.room.disconnect();
   }
 
   play(name: CueName, at: number, weight?: number) {
-    for (const l of vary(design(this.kit, name, weight), this.chance))
-      this.layer(l, at + l.at);
+    for (const s of vary(design(this.kit, name, weight), this.chance))
+      if (s.kind === "hiss") this.hiss(s, at + s.at);
+      else if (s.body || s.chip) this.beep(s, at + s.at, 0, 1);
+      // A pair a few cents apart sounds thick.
+      else for (const cents of [-6, 6]) this.beep(s, at + s.at, cents, 0.5);
   }
 
-  private layer(l: Layer, t: number) {
+  // Holds the level, then fades. Returns when it is over.
+  private fade(
+    p: AudioParam,
+    s: Sound,
+    gain: number,
+    t: number,
+    chip: boolean,
+  ) {
+    const from = t + s.hold,
+      stop = from + s.life;
+    p.setValueAtTime(0, t);
+    p.linearRampToValueAtTime(gain, t + 0.001);
+    p.setValueAtTime(gain, from);
+    if (chip) {
+      // In 15 steps, as there were no more.
+      for (let x = FRAME; x < s.life; x += FRAME)
+        p.setValueAtTime(
+          (gain * Math.ceil(15 * (1 - x / s.life))) / 15,
+          from + x,
+        );
+      p.setValueAtTime(0, stop);
+    } else {
+      p.exponentialRampToValueAtTime(gain / 100, stop);
+      p.linearRampToValueAtTime(0, stop + 0.008);
+    }
+    return stop + 0.01;
+  }
+
+  private hiss(s: Hiss, t: number) {
     const { ctx } = this,
+      source = ctx.createBufferSource(),
+      soft = ctx.createBiquadFilter(),
       g = ctx.createGain(),
-      stop = t + l.attack + l.life,
-      hz = (n: number) => Math.min(n, ctx.sampleRate * 0.45);
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(l.gain, t + l.attack);
-    g.gain.exponentialRampToValueAtTime(l.gain / 1000, stop);
+      stop = this.fade(g.gain, s, s.gain, t, false);
+    source.buffer = this.grit;
+    source.loop = true;
+    source.playbackRate.setValueAtTime(s.rate, t);
+    source.playbackRate.exponentialRampToValueAtTime(s.to, t + s.life);
+    soft.type = "lowpass";
+    soft.frequency.value = 6500;
+    source.connect(soft).connect(g).connect(this.out);
+    source.start(t, this.chance.next() * 0.9);
+    source.stop(stop);
+  }
+
+  private beep(s: Beep, t: number, cents: number, share: number) {
+    const { ctx } = this,
+      o = ctx.createOscillator(),
+      g = ctx.createGain(),
+      gain = s.gain * share * (s.body ? 1 : FILL[this.kit.duty]),
+      stop = this.fade(g.gain, s, gain, t, s.chip),
+      length = s.hold + s.life;
+    if (s.body) o.type = "triangle";
+    else o.setPeriodicWave(this.reed);
+    o.detune.value = cents;
+    o.frequency.setValueAtTime(s.hz, t);
+    if (s.chip)
+      for (let x = FRAME; x < length; x += FRAME)
+        o.frequency.setValueAtTime(s.hz * (s.to / s.hz) ** (x / length), t + x);
+    else o.frequency.exponentialRampToValueAtTime(s.to, t + length);
+    if (s.sway) {
+      const sway = ctx.createOscillator(),
+        depth = ctx.createGain();
+      sway.frequency.value = 7;
+      depth.gain.setValueAtTime(0, t);
+      depth.gain.linearRampToValueAtTime(18, stop);
+      sway.connect(depth).connect(o.detune);
+      sway.start(t);
+      sway.stop(stop);
+    }
+    if (s.chip) o.connect(g);
+    else {
+      // Opens bright and closes, like a sampled horn.
+      const soft = ctx.createBiquadFilter();
+      soft.type = "lowpass";
+      soft.Q.value = 0;
+      soft.frequency.setValueAtTime(Math.min(12000, s.hz * 9), t);
+      soft.frequency.exponentialRampToValueAtTime(
+        Math.min(5000, Math.max(300, s.hz * 2.5)),
+        stop,
+      );
+      o.connect(soft).connect(g);
+    }
     g.connect(this.out);
-    if (l.kind === "noise") {
-      const source = ctx.createBufferSource(),
-        band = ctx.createBiquadFilter();
-      source.buffer = this.hiss;
-      source.loop = true;
-      band.type = "bandpass";
-      band.Q.value = l.q;
-      band.frequency.setValueAtTime(hz(l.hz), t);
-      band.frequency.exponentialRampToValueAtTime(hz(l.to), stop);
-      source.connect(band).connect(g);
-      source.start(t, this.chance.next() * 0.9);
-      source.stop(stop);
-      return;
-    }
-    const o = ctx.createOscillator();
-    o.type = l.wave;
-    o.frequency.setValueAtTime(hz(l.from), t);
-    o.frequency.exponentialRampToValueAtTime(hz(l.hz), t + l.slide);
-    const [ratio, index] = l.fm;
-    if (index) {
-      const mod = ctx.createOscillator(),
-        depth = ctx.createGain(),
-        swing = l.hz * ratio * index;
-      mod.frequency.value = hz(l.hz * ratio);
-      depth.gain.setValueAtTime(swing, t);
-      depth.gain.exponentialRampToValueAtTime(swing / 100, stop);
-      mod.connect(depth).connect(o.frequency);
-      mod.start(t);
-      mod.stop(stop);
-    }
-    o.connect(g);
     o.start(t);
     o.stop(stop);
   }

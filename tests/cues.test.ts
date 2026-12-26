@@ -8,7 +8,6 @@ import {
   cuesOf,
   design,
   kitOf,
-  MATERIALS,
   sceneOf,
   vary,
 } from "../src/presentation/cues.ts";
@@ -27,13 +26,6 @@ const world = (worldSeed: number, id: string): CueWorld => ({
   frame: { medium: { id } },
 });
 
-test("every medium has a material", () => {
-  assert.deepEqual(
-    Object.keys(MATERIALS).sort(),
-    MEDIA.map((m) => m.id).sort(),
-  );
-});
-
 test("all cues are playable, brief and not too loud in every medium", () => {
   for (const { id } of MEDIA)
     for (let seed = 0; seed < 20; seed++) {
@@ -47,9 +39,11 @@ test("all cues are playable, brief and not too loud in every medium", () => {
               if (typeof n === "number")
                 assert.ok(Number.isFinite(n) && n >= 0);
             // Exponential ramps cannot touch zero.
-            assert.ok(l.gain > 0 && l.gain < 0.7 && l.life > 0 && l.hz > 20);
+            assert.ok(l.gain > 0 && l.gain < 0.6 && l.life > 0 && l.to > 0);
+            if (l.kind === "beep") assert.ok(l.to > 35 && l.hz < 6000, name);
             assert.ok(
-              l.at + l.life < (name === "win" || name === "lose" ? 7 : 2.8),
+              l.at + l.hold + l.life <
+                (name === "win" || name === "lose" ? 5 : 0.9),
               `${id} ${name}`,
             );
           }
