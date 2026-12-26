@@ -21,7 +21,8 @@ export interface Staging {
 
 // Without a real page there is nothing to animate.
 export const canStage = () => typeof matchMedia === "function";
-const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const calm = () =>
+  matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 let timers: ReturnType<typeof setTimeout>[] = [],
   release: (() => void) | null = null,

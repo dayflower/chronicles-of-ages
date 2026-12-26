@@ -392,6 +392,7 @@ export function fieldView(vm: FieldModel, ui: UiState, on: Handlers) {
             "button",
             {
               role: "tab",
+              "data-tab": k,
               "aria-selected": String(ui.tab === k),
               onclick: () => on.tab(k),
             },
@@ -413,6 +414,7 @@ export function fieldView(vm: FieldModel, ui: UiState, on: Handlers) {
         h(
           "button",
           {
+            "data-tab": k,
             "aria-pressed": String(ui.side && ui.tab === k),
             onclick: () => on.tab(k),
           },

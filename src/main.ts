@@ -32,6 +32,7 @@ import {
   stopFight,
 } from "./presentation/fight.ts";
 import { hosted, saveFile } from "./presentation/host.ts";
+import { nudge, type Place, refuse, watch } from "./presentation/motion.ts";
 import { playMusic, sceneOf } from "./presentation/music.ts";
 import {
   clampPan,
@@ -79,6 +80,8 @@ const ui: view.UiState = {
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 function toast(text: string) {
+  // A new message in a box already open would be easy to miss.
+  if (toastEl.classList.contains?.("on")) nudge(toastEl);
   toastEl.textContent = text;
   toastEl.classList.add("on");
   clearTimeout(toastTimer);
@@ -726,6 +729,11 @@ function showMap(canvas: HTMLCanvasElement, map: MapModel) {
   );
 }
 function render() {
+  const settle = watch(app);
+  settle({ ...draw(), tab: `${ui.tab} ${ui.side}` });
+}
+// Returns what is now on show.
+function draw(): Omit<Place, "tab"> {
   stopFight();
   if (screen === "game") playMusic(def, sceneOf(ses));
   else playMusic(screen === "lab" ? null : sky);
@@ -740,7 +748,7 @@ function render() {
   if (closing) {
     // Putting the same element back would restart its fades.
     if (app.childNodes[0] !== closing) app.replaceChildren(closing);
-    return;
+    return { screen: "closing" };
   }
   const focus = document.activeElement?.closest?.(".pane")
     ? app.querySelector(".pane")?.scrollTop
@@ -799,9 +807,20 @@ function render() {
       b.tabIndex = -1;
       b.focus({ preventScroll: true });
     }
-    return;
+    return {
+      screen: vm.mode,
+      hold:
+        vm.mode === "field"
+          ? {
+              run: `${def.worldSeed} ${ses.playSeed}`,
+              coin: vm.hero.coin?.n ?? 0,
+              items: vm.items.map((i) => i.name).join(),
+            }
+          : undefined,
+    };
   }
   app.replaceChildren(node, ...(overlay ? [overlay()] : []));
+  return { screen };
 }
 let lastWidth = globalThis.innerWidth; // a phone keyboard changes only the height and must not disturb typing
 addEventListener("resize", () => {
@@ -811,6 +830,9 @@ addEventListener("resize", () => {
   if (screen === "game" || (screen === "title" && overlay)) render();
 });
 addEventListener("pointerdown", unlock, { passive: true });
+addEventListener("pointerup", refuse, { passive: true });
+// Safari on phones shows a button as pressed only when somebody listens for touches.
+addEventListener("touchstart", () => {}, { passive: true });
 addEventListener("keydown", (e) => {
   unlock();
   if (e.key === "Escape" && overlay) closeOverlay();

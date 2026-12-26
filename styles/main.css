@@ -44,6 +44,11 @@ button {
   padding: 0.55em 1em;
   min-height: 44px;
   touch-action: manipulation;
+  /* Sinks at once under the finger and springs back when let go. */
+  transition:
+    scale 0.25s cubic-bezier(0.3, 1.8, 0.5, 1),
+    translate 0.16s ease-out,
+    filter 0.2s;
 }
 button:focus-visible,
 input:focus-visible,
@@ -115,12 +120,28 @@ ul {
   border-radius: var(--r);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.2s;
+  translate: 0 14px;
+  transition:
+    opacity 0.2s,
+    translate 0.25s cubic-bezier(0.2, 0.9, 0.3, 1);
   z-index: 90;
   max-width: 90vw;
 }
 #toast.on {
   opacity: 1;
+  translate: none;
+}
+/* What has just been earned or spent, under the purse */
+.tally {
+  position: fixed;
+  z-index: 35;
+  pointer-events: none;
+  padding: 0 8px;
+  border-radius: var(--r);
+  background: var(--panel);
+  box-shadow: 0 2px 10px #0006;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 /* Title */
@@ -728,24 +749,12 @@ progress {
   gap: 8px;
   box-shadow: 0 8px 28px #0009;
   transform-origin: top right;
-  animation: drop 0.14s ease-out;
 }
 .drop.up .dialog {
   transform-origin: bottom right;
 }
 .drop .dialog h2 {
   font-size: 1.1rem;
-}
-@keyframes drop {
-  from {
-    opacity: 0;
-    transform: scale(0.92);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .drop .dialog {
-    animation: none;
-  }
 }
 .prose {
   font-family: var(--serif);
@@ -1292,6 +1301,33 @@ button.card:disabled {
 button:hover:not(:disabled) {
   border-color: var(--accent);
 }
+@media (hover: hover) {
+  button.card:hover:not(:disabled) {
+    translate: 0 -3px;
+  }
+}
+button:active:not(:disabled) {
+  scale: 0.95;
+  translate: none;
+  filter: brightness(0.82);
+  transition-duration: 0.05s;
+}
+/* Wide ones would travel too far at the ends. */
+:is(.list, .things, .option, .sheet) > button:active:not(:disabled) {
+  scale: 0.98;
+}
+/* A press or hover at the very edge must not slip off the button when it moves away. */
+button:is(:active, .card:hover):not(:disabled)::after {
+  content: "";
+  position: absolute;
+  inset: -4px -10px;
+}
+.node:active {
+  filter: brightness(1.25);
+}
+.dragging .node:active {
+  filter: none;
+}
 .field .stage svg {
   cursor: grab;
   touch-action: none;
@@ -1521,6 +1557,10 @@ button:hover:not(:disabled) {
   }
   .title > .dive {
     animation: vanish 1.2s ease-in forwards;
+  }
+  button:is(:active, .card:hover):not(:disabled) {
+    scale: none;
+    translate: none;
   }
   * {
     /* biome-ignore lint/complexity/noImportantStyles: must win over every rule for people who asked for less motion */
