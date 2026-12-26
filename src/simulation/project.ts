@@ -340,6 +340,7 @@ function peopleViews(ses: Session, def: Definition, scope: Scope) {
       look: lookOf(S, p),
       alive: alive(S, p),
       met: ses.seen.includes(p),
+      trader: asPerson(S, p).role === "trader",
       place:
         ses.visited.includes(placeOf(S, p) ?? "") ||
         known(S, ofKind(S, "info").find((i) => asInfo(S, i).holder === p) ?? "")

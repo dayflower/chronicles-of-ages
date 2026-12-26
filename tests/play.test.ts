@@ -391,6 +391,50 @@ test("coin and goods together buy what neither could alone", () => {
   }
   assert.ok(tried > 0, "the walks reach such a deal");
 });
+test("where money exists, a trader with a purse buys what the hero carries", () => {
+  let sold = 0;
+  for (let w = 1; w <= 12; w++) {
+    const d = world(w);
+    if (!d.frame.coin) continue;
+    const s = start(d, 1),
+      q = present(
+        ofKind(s.S, "person").find(
+          (p) =>
+            p !== d.hero &&
+            isFree(s.S, p) &&
+            asPerson(s.S, p).role === "trader",
+        ),
+      );
+    assert.ok((s.S.ents[q].props.coin ?? 0) >= 40);
+    s.pending = null;
+    s.queue = [];
+    applyOp(
+      s.S,
+      { op: "move", type: "at", from: q, to: siteOfPlace(s.S, d.hero) },
+      [],
+    );
+    const purse = (S: Session["S"], p: string) => S.ents[p].props.coin ?? 0,
+      total = purse(s.S, q) + purse(s.S, d.hero);
+    for (const e of situations(s, d))
+      for (const a of e.actions) {
+        if (e.target !== q || !/で売る$/.test(a.label)) continue;
+        const r = reduce(
+          d,
+          { ...s, pending: { type: "event", target: q } },
+          { type: "act", action: a.id },
+        );
+        assert.ok(!r.error, r.error ?? "");
+        assert.ok(purse(r.session.S, d.hero) > purse(s.S, d.hero));
+        assert.equal(
+          purse(r.session.S, q) + purse(r.session.S, d.hero),
+          total,
+          "money changes hands and is never made",
+        );
+        sold++;
+      }
+  }
+  assert.ok(sold > 0);
+});
 test("a friend hones one card as a favour, then always asks a rising price", () => {
   const d = world(3);
   let s = start(d, 1);

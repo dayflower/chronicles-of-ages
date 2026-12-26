@@ -604,8 +604,28 @@ export function addGrowth(b: Builder) {
     else if (n < 0.65) b.link("ownedBy", i, r.pick(folk));
     else b.link("at", i, r.pick(near));
   }
-  if (b.def.frame.coin) S.ents[hero].props.coin = 15 + r.int(4) * 5;
+  if (b.def.frame.coin) {
+    S.ents[hero].props.coin = 15 + r.int(4) * 5;
+    fundTraders(b, folk);
+  }
   asPerson(S, hero).capsBase = [];
+}
+
+// Where money exists somebody must be able to pay for goods, or it could only ever be spent.
+function fundTraders(b: Builder, folk: string[]) {
+  const S = b.S,
+    r = b.rng("traders"),
+    free = folk.filter((p) => isFree(S, p)),
+    trades = (p: string) => asPerson(S, p).role === "trader";
+  if (!free.some(trades)) {
+    const idle = free.filter(
+      (p) => !["staff", "keeper"].includes(asPerson(S, p).role ?? ""),
+    );
+    const pool = idle.length ? idle : free;
+    if (pool.length) asPerson(S, r.pick(pool)).role = "trader";
+  }
+  for (const p of folk.filter(trades))
+    S.ents[p].props.coin = 40 + r.int(5) * 10;
 }
 
 export function addCreatures(b: Builder) {

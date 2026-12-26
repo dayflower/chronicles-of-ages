@@ -354,6 +354,10 @@ progress {
   border-bottom: 1px solid var(--line);
   min-width: 0;
 }
+.purse {
+  flex: none;
+  white-space: nowrap;
+}
 .speaker {
   flex: none;
   width: 44px;

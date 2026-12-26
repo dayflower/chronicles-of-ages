@@ -360,7 +360,16 @@ export function fieldView(vm: FieldModel, ui: UiState, on: Handlers) {
           ? `当面の目的：${vm.objective}`
           : "行く末は、あなたの手に委ねられている",
       ),
-      vm.hero.coin && h("span", {}, `${vm.hero.coin.name} ${vm.hero.coin.n}`),
+      vm.hero.coin &&
+        h(
+          "button",
+          {
+            class: "purse",
+            title: "手に入れ方を見る",
+            onclick: () => on.tab("items"),
+          },
+          `${vm.hero.coin.name} ${vm.hero.coin.n}`,
+        ),
       soundButton(on.sound),
       h("button", { onclick: on.menu }, "メニュー"),
     ),
@@ -825,7 +834,36 @@ const deckPane = (vm: FieldModel) => [
     ].map((t) => h("p", { class: "small" }, `「${t.name}」${t.text}`)),
   ),
 ];
+// Says where money comes from, naming only the traders the hero already knows.
+function purseNote(vm: FieldModel) {
+  const { coin } = vm.hero;
+  if (!coin) return null;
+  const traders = vm.people.filter((p) => p.trader && p.alive);
+  return h(
+    "section",
+    { class: "entry" },
+    h("strong", {}, `${coin.name} ${coin.n}枚`),
+    h(
+      "span",
+      { class: "small" },
+      "交易品や装備を人に売るか、困っている人を大きく助けると手に入る。",
+    ),
+    h(
+      "span",
+      { class: "small dim" },
+      "行商人のような商いをする人は、何でも高めに買う。ほかの人は、関心のある品だけを安めに買う。",
+    ),
+    h(
+      "span",
+      { class: "small" },
+      traders.length
+        ? `知っている商人：${traders.map((p) => `${p.role}の${p.name}${p.place ? `（${p.place}）` : ""}`).join("、")}`
+        : "商いをする人には、まだ出会っていない。",
+    ),
+  );
+}
 const itemPane = (vm: FieldModel) => [
+  purseNote(vm),
   h("h2", {}, "持ち物"),
   h(
     "div",

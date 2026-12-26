@@ -101,6 +101,10 @@ export function itemWorth(S: State, item: string, who: string) {
       (wants ? 60 : 0),
   );
 }
+// Traders buy anything; others only what is close to their nature, and for less.
+const buysItem = (S: State, who: string, item: string) =>
+  asPerson(S, who).role === "trader" ||
+  asItem(S, item).tags.some((t) => asPerson(S, who).tags.includes(t));
 export function askingPrice(
   S: State,
   def: Definition,
@@ -1118,6 +1122,7 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
           ["core", "key", "relic", "spoil", "tool"].includes(asItem(S, i).role)
         )
           trade.push({ ...a, gains: i });
+  let sales = 0;
   for (const i of to(S, "ownedBy", hero).map((r) => r.from)) {
     const g = gain(S, def, q, [link("ownedBy", i, q)]) ?? 0;
     if (g > 5)
@@ -1139,14 +1144,17 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
     else if (
       def.frame.coin &&
       ["goods", "gear"].includes(asItem(S, i).role) &&
-      e.role === "trader" &&
-      free
+      free &&
+      buysItem(S, q, i)
     ) {
       const c = Math.min(
         prop(S, q, "coin") ?? 0,
-        Math.floor((itemWorth(S, i, q) * 0.8) / 5) * 5,
+        Math.floor(
+          (itemWorth(S, i, q) * (e.role === "trader" ? 0.8 : 0.5)) / 5,
+        ) * 5,
       );
-      if (c > 0 && trade.length < 5)
+      if (c > 0 && sales < 5) {
+        sales++;
         trade.push({
           kind: "give",
           target: i,
@@ -1163,9 +1171,10 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
           effects: [],
           notes: ent(S, i).battle ? ["対応するカードを失う"] : [],
         });
+      }
     }
   }
-  if (free && !goods.length && !trade.length) {
+  if (free && !goods.length && trade.length === sales) {
     const i = to(S, "ownedBy", hero)
       .map((r) => r.from)
       .find((x) => asItem(S, x).role === "goods");
