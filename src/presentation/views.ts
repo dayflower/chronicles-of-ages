@@ -641,7 +641,7 @@ export function mapSvg(
       h(
         "text",
         {
-          class: "place-name",
+          class: `place-name${p.visited ? "" : " unseen"}`,
           "aria-hidden": "true",
           x: p.x + x,
           y: p.y + dy,

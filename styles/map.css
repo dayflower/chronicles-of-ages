@@ -121,3 +121,7 @@
 .place-name {
   cursor: pointer;
 }
+/* Dimmed like the picture, but in a colour that stays readable on the ground. */
+.place-name.unseen {
+  fill: var(--dim);
+}
