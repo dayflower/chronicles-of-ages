@@ -1,6 +1,6 @@
 // Pure rendering: ViewModel + callbacks -> elements. No game rules live here.
 
-import { parseSeed } from "../core/rng.ts";
+import { parseSeed, stream } from "../core/rng.ts";
 import type { SlotName } from "../persistence/storage.ts";
 import type {
   ActionModel,
@@ -249,6 +249,15 @@ export function titleView(m: TitleModel, on: Handlers) {
     ),
   );
 }
+// The point of the page the dive heads for: any direction, but never the very middle.
+function diveTarget(seed: number) {
+  const r = stream("dive", seed),
+    turn = r.next() * Math.PI * 2,
+    reach = 20 + r.next() * 22;
+  return [Math.cos(turn), Math.sin(turn)]
+    .map((n) => `${(50 + n * reach).toFixed(1)}%`)
+    .join(" ");
+}
 // The star chart of the title screen, if handed over, rushes past while the world is made.
 export function loadingView(
   m: LoadingModel,
@@ -263,7 +272,16 @@ export function loadingView(
   return h(
     "main",
     { class: "title loading" },
-    chart && h("div", { class: "dive", "aria-hidden": "true" }, chart),
+    chart &&
+      h(
+        "div",
+        {
+          class: "dive",
+          "aria-hidden": "true",
+          style: { "transform-origin": diveTarget(on.roll()) },
+        },
+        chart,
+      ),
     h(
       "div",
       {},
