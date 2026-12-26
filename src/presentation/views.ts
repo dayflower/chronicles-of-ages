@@ -102,35 +102,69 @@ export interface FailureModel {
 }
 
 export function card(c: CardModel, attrs: Attrs = {}, extra: Children[] = []) {
-  const kids = [
-    h(
-      "header",
-      {},
+  const op = c.head?.op ?? c.ops[0] ?? "status",
+    kids = [
+      h("div", { class: "seal", "aria-hidden": "true" }, icon(op)),
+      c.drawbacks.length > 0 && crack(),
       h(
-        "span",
-        { class: "cost", "aria-label": `コスト${c.cost}` },
-        c.passive ? "常" : c.cost,
+        "header",
+        {},
+        h("span", { class: "name" }, c.name),
+        h(
+          "span",
+          { class: "cost", "aria-label": `コスト${c.cost}` },
+          h("span", {}, c.passive ? "常" : c.cost),
+        ),
       ),
-      h("span", { class: "name" }, c.name),
-    ),
-    h("div", { class: "glyphs" }, c.ops.map(icon)),
-    c.guard && h("div", { class: "dim" }, c.guard),
-    h(
-      "ul",
-      {},
-      c.lines.map((l) => h("li", {}, l)),
-    ),
-    c.passive && h("div", { class: "dim" }, "毎ターン自動で働く"),
-    c.uses.length > 0 &&
-      h("div", { class: "use" }, `冒険：${c.uses.join("、")}`),
-    ...extra,
-  ];
+      c.level > 0 &&
+        h(
+          "div",
+          { class: "honed", role: "img", "aria-label": `強化${c.level}段階` },
+          Array.from({ length: c.level }, () => h("i", { class: "notch" })),
+        ),
+      c.guard && h("div", { class: "guard" }, c.guard),
+      c.head &&
+        h(
+          "div",
+          { class: "main-effect" },
+          h("strong", { class: "figure-n" }, c.head.n),
+          h("span", { class: "figure-label" }, c.head.label),
+        ),
+      c.rest.length > 0 &&
+        h(
+          "ul",
+          {},
+          c.rest.map((l) => h("li", {}, l)),
+        ),
+      c.drawbacks.length > 0 &&
+        h(
+          "div",
+          { class: "price" },
+          h("b", { class: "price-label" }, "代償"),
+          c.drawbacks.join("、"),
+        ),
+      c.passive && h("div", {}, "毎ターン自動で働く"),
+      c.uses.length > 0 &&
+        h("div", { class: "use" }, `冒険：${c.uses.join("、")}`),
+      ...extra,
+    ];
   return h(
     attrs.onclick || attrs.disabled ? "button" : "article",
-    { ...attrs, class: "card" },
+    {
+      ...attrs,
+      class: `card op-${op}${c.level ? " upgraded" : ""}${c.drawbacks.length ? " costly" : ""}`,
+    },
     kids,
   );
 }
+// Runs in from the edge of a card that hurts its user.
+const crack = () =>
+  h(
+    "svg",
+    { class: "crack", viewBox: "0 0 60 90", "aria-hidden": "true" },
+    h("path", { d: "M60 8L43 20 48 33 27 45 33 60 17 84" }),
+    h("path", { d: "M43 20L30 17M27 45L12 42M33 60L46 70" }),
+  );
 const terms = (c: CardModel) =>
   c.terms.map((t) => h("p", { class: "small dim" }, `「${t.name}」${t.text}`));
 

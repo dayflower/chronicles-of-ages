@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { preview, reduceBattle, startBattle } from "../src/combat/battle.ts";
+import { upgraded } from "../src/combat/cards.ts";
 import { makeEnemy } from "../src/combat/enemies.ts";
 import { canonical } from "../src/core/rng.ts";
 import {
@@ -19,7 +20,7 @@ import {
 import { editProperty, inspect } from "../src/debug/inspect.ts";
 import { parseSave, SaveError, toSave } from "../src/persistence/storage.ts";
 import { cheapestOffer } from "../src/simulation/actions.ts";
-import { project } from "../src/simulation/project.ts";
+import { cardView, project } from "../src/simulation/project.ts";
 import {
   manualOffer,
   reduce,
@@ -733,4 +734,27 @@ test("the laboratory edits a copy and re-evaluates dependents", () => {
   assert.ok(
     x.people.length && x.entities.every((e) => e.kind === "event" || e.origin),
   );
+});
+
+test("a card leads with one unconditional effect and drops none of the others", () => {
+  for (let w = 0; w < 5; w++) {
+    const d = world(w),
+      S = start(d, 1).S;
+    for (const c of Object.values(d.cards))
+      for (const level of [0, 3]) {
+        const v = cardView(d, S, c, level),
+          full = upgraded(c, level);
+        assert.equal(v.level, level);
+        assert.equal(v.name, full.name);
+        assert.equal(v.drawbacks.length, c.drawbacks.length);
+        const { head } = v;
+        assert.ok(head?.label);
+        assert.ok(
+          full.effects.some(
+            (e) => e.op === head.op && e.fixedAmount === head.n && !e.when,
+          ),
+        );
+        assert.equal(v.rest.length, full.effects.length - 1);
+      }
+  }
 });

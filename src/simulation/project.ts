@@ -245,8 +245,7 @@ function fieldModel(ses: Session, def: Definition, events: Subject[]) {
     map: mapView(ses, def, here, seen),
     deck: ses.deck.map((c) => ({
       id: c.id,
-      ...cardView(def, S, upgraded(def.cards[c.defId], c.numericUpgrades)),
-      level: c.numericUpgrades,
+      ...cardView(def, S, def.cards[c.defId], c.numericUpgrades),
       origin: cardOrigin(S, def, def.cards[c.defId]),
     })),
     items: to(S, "ownedBy", hero).map((r) => itemView(S, def, r.from, seen)),
@@ -641,7 +640,36 @@ export const statusText = (s: Status) =>
     shell: `手番の始めに防御${s.amount}を得る`,
     insight: `手番の始めに${s.threshold}つ消費し、エネルギー＋${s.amount}と1枚引く`,
   })[s.effect] + (s.decay ? "。毎ターン1減る" : "");
-export function cardView(def: Definition, S: State, c: Card) {
+// The effect that a card shows in large figures: the strongest claim on the eye first, never a conditional one.
+const HEADLINE: EffectOp[] = [
+  "damage",
+  "block",
+  "heal",
+  "energy",
+  "draw",
+  "status",
+];
+function headline(def: Definition, c: Card) {
+  const e = HEADLINE.map((op) =>
+    c.effects.find((x) => x.op === op && !x.when),
+  ).find((x) => x !== undefined);
+  if (!e) return null;
+  const label: Record<EffectOp, string> = {
+    damage: "ダメージ",
+    block: "防御",
+    heal: "HP回復",
+    draw: "枚引く",
+    energy: "エネルギー",
+    lose: "",
+    status: e.statusId
+      ? `${e.target === "foe" ? "相手に" : "自分に"}「${statusOf(def, e.statusId).name}」`
+      : "",
+  };
+  return { effect: e, op: e.op, n: e.fixedAmount, label: label[e.op] };
+}
+export function cardView(def: Definition, S: State, base: Card, level = 0) {
+  const c = upgraded(base, level),
+    head = headline(def, c);
   const g = c.guard && {
     ...c.guard,
     name: statusOf(def, c.guard.statusId).name,
@@ -655,7 +683,13 @@ export function cardView(def: Definition, S: State, c: Card) {
     guard: g
       ? `${g.holder === "foe" ? "相手" : "自分"}に「${g.name}」があるとき`
       : null,
+    level,
     lines: [...c.effects, ...c.drawbacks].map((e) => effectText(def, e)),
+    head: head && { op: head.op, n: head.n, label: head.label },
+    rest: c.effects
+      .filter((e) => e !== head?.effect)
+      .map((e) => effectText(def, e)),
+    drawbacks: c.drawbacks.map((e) => effectText(def, e)),
     icon: c.effects[0]?.op ?? "block",
     ops: [...new Set(c.effects.map((e) => e.op))],
     uses: c.caps.map((x) => capText(S, def, x)),
@@ -946,15 +980,10 @@ function pendingView(ses: Session, def: Definition, events: Subject[]) {
             : "手放した技や仲間、品に支えられていた選択肢も失われる。",
         cards: ses.deck.map((c) => ({
           id: c.id,
-          level: c.numericUpgrades,
-          ...cardView(def, S, upgraded(def.cards[c.defId], c.numericUpgrades)),
+          ...cardView(def, S, def.cards[c.defId], c.numericUpgrades),
           next:
             P.purpose === "hone" && c.numericUpgrades < 3
-              ? cardView(
-                  def,
-                  S,
-                  upgraded(def.cards[c.defId], c.numericUpgrades + 1),
-                )
+              ? cardView(def, S, def.cards[c.defId], c.numericUpgrades + 1)
               : null,
           max: P.purpose === "hone" && c.numericUpgrades >= 3,
         })),
@@ -1131,11 +1160,11 @@ function battleView(ses: Session, def: Definition, b: Battle) {
       foeLoss: p.foeLoss,
     },
     hand: handOrder(def, b).map((id) => {
-      const c = cardOf(def, b.cards[id]),
+      const c = b.cards[id],
         q = playable(def, b, id);
       return {
         id,
-        ...cardView(def, S, c),
+        ...cardView(def, S, def.cards[c.defId], c.numericUpgrades),
         ok: q.ok,
         forecast: q.ok ? forecast(def, b, id) : null,
         why:
