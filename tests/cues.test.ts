@@ -183,4 +183,9 @@ test("a card does not hold the screen unless it ends the battle", () => {
   const won = scene("won"),
     hit = won.beats.find((b) => b.event?.op === "damage");
   assert.ok(hit && won.fall && won.fall > hit.at && won.turn > won.fall);
+  assert.equal(
+    won.beats.find((b) => b.cues.some((c) => c.name === "win"))?.at,
+    won.turn,
+    "the cue of victory comes with the dialog",
+  );
 });

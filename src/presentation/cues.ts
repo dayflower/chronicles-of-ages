@@ -428,8 +428,9 @@ export function sceneOf(
   if (after.outcome) {
     fall = t + 0.1;
     turn = fall + 0.7;
+    // The loser goes down in silence. The cue comes with the dialog that tells the outcome.
     beats.push({
-      at: fall,
+      at: turn,
       cues: [{ name: after.outcome === "won" ? "win" : "lose", weight: 0.5 }],
       event: null,
     });
