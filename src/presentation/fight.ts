@@ -1,7 +1,7 @@
 // Acts out what a battle command did. The state is already decided; this only delays and decorates its display.
 import type { BattleEvent, BattleModel } from "../simulation/project.ts";
 import type { Side } from "../types.ts";
-import { OPENING, type Scene } from "./cues.ts";
+import { GATHER, OPENING, type Scene } from "./cues.ts";
 import { h } from "./dom.ts";
 import type { Strike } from "./strike.ts";
 import { inDanger, vitals } from "./views.ts";
@@ -68,18 +68,14 @@ export function stageFight(s: Staging) {
       put(app, { hero: pick(to.hero), foe: pick(to.foe) }),
     );
   };
-  const due = keepForecast(app);
+  const due = keepForecast(app),
+    spread = keepHand(app);
   if (!held) {
     s.draw();
     put(app, shown);
     due();
     if (flown && box) fly(app, flown, box, aim);
-    const had = new Set(from.hand.map((c) => c.id));
-    deal(
-      app,
-      to.hand.filter((c) => !had.has(c.id)).map((c) => c.id),
-      0.2,
-    );
+    later(scene.gather, spread());
     act(0, Number.POSITIVE_INFINITY);
     settle(0);
     return;
@@ -88,7 +84,10 @@ export function stageFight(s: Staging) {
   const turn = () => {
     stopFight();
     s.draw();
-    if (to.outcome) return;
+    if (to.outcome) {
+      if (s.card) spread()();
+      return;
+    }
     // The hero's guard lasts until the next turn begins.
     shown.hero.block = 0;
     put(app, shown);
@@ -151,6 +150,60 @@ export function stageFight(s: Staging) {
     });
   act(0, to.outcome ? Number.POSITIVE_INFINITY : scene.turn);
   later(scene.turn, turn);
+}
+
+// The cards stay where they are while the card played takes effect, with a gap in its place. Call this before
+// drawing, the result after it, and the result of that to close the gaps and deal what was drawn.
+function keepHand(app: HTMLElement) {
+  const old = app.querySelector<HTMLElement>(".hand"),
+    // Gaps of cards played just before are among them. Cards that were not dealt yet are not.
+    row = [...(old?.children ?? [])].filter(
+      (c): c is HTMLElement =>
+        c instanceof HTMLElement && c.style.display !== "none",
+    ),
+    scroll = old?.scrollLeft ?? 0;
+  return () => {
+    const hand = app.querySelector<HTMLElement>(".hand"),
+      cards = [...(hand?.children ?? [])] as HTMLElement[],
+      fresh = new Set(cards),
+      gaps: HTMLElement[] = [];
+    let next = cards[0] ?? null;
+    for (const was of row) {
+      const id = was.dataset.card,
+        same = id && cards.find((c) => c.dataset.card === id);
+      if (same) {
+        fresh.delete(same);
+        next = same.nextElementSibling as HTMLElement;
+        continue;
+      }
+      // A copy takes exactly the room of the card.
+      const gap = was.cloneNode(true) as HTMLElement;
+      delete gap.dataset.card;
+      gap.style.visibility = "hidden";
+      hand?.insertBefore(gap, next);
+      gaps.push(gap);
+    }
+    for (const c of fresh) c.style.display = "none";
+    if (hand) hand.scrollLeft = scroll;
+    return () => {
+      const stay = cards.filter((c) => !fresh.has(c)),
+        before = stay.map((c) => c.getBoundingClientRect());
+      for (const g of gaps) g.remove();
+      for (const c of fresh) c.style.display = "";
+      const after = stay.map((c) => c.getBoundingClientRect());
+      stay.forEach((c, i) => {
+        const x = before[i].x - after[i].x,
+          y = before[i].y - after[i].y;
+        if (x || y)
+          move(c, [{ transform: `translate(${x}px, ${y}px)` }, {}], GATHER);
+      });
+      deal(
+        app,
+        [...fresh].map((c) => c.dataset.card ?? ""),
+        GATHER,
+      );
+    };
+  };
 }
 
 // A forecast on show stays on the bar until the blow lands. Without it the health would seem to come back first.

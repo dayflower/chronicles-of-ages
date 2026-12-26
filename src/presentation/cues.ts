@@ -385,9 +385,11 @@ export interface Scene {
   turn: number;
   call: { at: number; text: string } | null; // the enemy announces its move
   fall: number | null; // when the loser goes down
+  gather: number; // when the hand closes the gap of the card played, and takes in what was drawn
 }
 // The cards are dealt once the two have come on.
 export const OPENING = 0.35;
+export const GATHER = 0.2; // how long the hand takes to close up
 const MOST = 8;
 export function sceneOf(
   def: Pick<Definition, "statuses">,
@@ -417,13 +419,19 @@ export function sceneOf(
     t += ending ? 0.25 : e.op === "use" ? 0.26 : 0.16;
   }
   if (ending && !turned && !after.outcome) pass();
+  // The last effect is seen through before the hand moves.
+  const gather = (beats.at(-1)?.at ?? 0) + 0.4;
   // Drawing leaves no line in the log. The card itself has left the hand.
   if (
     cmd.type === "play" &&
     beats.length < MOST &&
     after.hand.length >= before.hand.length
   )
-    beats.push({ at: t, cues: [{ name: "draw", weight: 0.5 }], event: null });
+    beats.push({
+      at: gather + GATHER,
+      cues: [{ name: "draw", weight: 0.5 }],
+      event: null,
+    });
   let fall: number | null = null;
   if (after.outcome) {
     fall = t + 0.1;
@@ -441,7 +449,7 @@ export function sceneOf(
       event: null,
     });
   beats.sort((a, b) => a.at - b.at);
-  return { beats, turn, call, fall };
+  return { beats, turn, call, fall, gather };
 }
 function soundsOf(e: BattleEvent, after: Battle): Beat["cues"] {
   const one = (name: CueName) => [{ name, weight: 0.5 }];
