@@ -64,6 +64,7 @@ export function palette(
       4.8,
     ),
     bad: readable([8, 0.65, light ? 0.4 : 0.72], worst, 4.8),
+    blight: readable([212, 0.7, light ? 0.4 : 0.7], worst, 4.8),
     good: readable([130, 0.35, light ? 0.3 : 0.7], worst, 4.8),
   };
 }

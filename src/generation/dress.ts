@@ -173,6 +173,10 @@ const crosses = (a: Point, b: Point, c: Point, d: Point) => {
     Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
   return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
 };
+// The map, in units of which the picture of a place takes about 100 by 66, name included.
+const MAP = { width: 1600, height: 1120 },
+  EDGE = 100,
+  ROAD = 250; // length that roads tend to
 export function layout(b: Builder) {
   const S = b.S,
     places = ofKind(S, "place"),
@@ -182,7 +186,10 @@ export function layout(b: Builder) {
     const r = b.rng("layout", "", t),
       pos: Record<string, Point> = {};
     for (const p of places)
-      pos[p] = { x: 100 + r.next() * 800, y: 90 + r.next() * 520 };
+      pos[p] = {
+        x: EDGE + r.next() * (MAP.width - EDGE * 2),
+        y: EDGE + r.next() * (MAP.height - EDGE * 2),
+      };
     for (let i = 0; i < 160; i++) {
       // spring relaxation in fixed world coordinates
       for (const p of places)
@@ -191,7 +198,7 @@ export function layout(b: Builder) {
             const dx = pos[q].x - pos[p].x,
               dy = (pos[q].y - pos[p].y) * 1.35,
               d = Math.max(1, Math.hypot(dx, dy)),
-              f = Math.min(9, 5200 / (d * d)) * (d < 260 ? 1 : 0.2);
+              f = Math.min(14, 200000 / (d * d)) * (d < 500 ? 1 : 0.2);
             pos[p].x -= (dx / d) * f;
             pos[q].x += (dx / d) * f;
             pos[p].y -= (dy / d) * f;
@@ -203,15 +210,15 @@ export function layout(b: Builder) {
           dx = q.x - p.x,
           dy = q.y - p.y,
           d = Math.max(1, Math.hypot(dx, dy)),
-          f = (d - 190) * 0.035;
+          f = (d - ROAD) * 0.035;
         p.x += (dx / d) * f;
         q.x -= (dx / d) * f;
         p.y += (dy / d) * f;
         q.y -= (dy / d) * f;
       }
       for (const p of places) {
-        pos[p].x = Math.min(910, Math.max(90, pos[p].x));
-        pos[p].y = Math.min(620, Math.max(70, pos[p].y));
+        pos[p].x = Math.min(MAP.width - EDGE, Math.max(EDGE, pos[p].x));
+        pos[p].y = Math.min(MAP.height - EDGE, Math.max(EDGE, pos[p].y));
       }
     }
     let cost = 0;
@@ -220,8 +227,8 @@ export function layout(b: Builder) {
         if (p < q) {
           const dx = Math.abs(pos[p].x - pos[q].x),
             dy = Math.abs(pos[p].y - pos[q].y);
-          if (dx < 130 && dy < 62) cost += 3;
-          else if (Math.hypot(dx, dy) < 120) cost += 1;
+          if (dx < 190 && dy < 120) cost += 3;
+          else if (Math.hypot(dx, dy) < 200) cost += 1;
         }
     for (let i = 0; i < routes.length; i++)
       for (let j = i + 1; j < routes.length; j++) {
@@ -236,8 +243,7 @@ export function layout(b: Builder) {
     if (cost < best.cost) best = { cost, pos };
   }
   b.def.map = {
-    width: 1000,
-    height: 700,
+    ...MAP,
     terrain: b.def.frame.medium.terrain,
     pos: Object.fromEntries(
       Object.entries(best.pos).map(([k, p]) => [

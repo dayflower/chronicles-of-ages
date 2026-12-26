@@ -706,7 +706,7 @@ function showMap(canvas: HTMLCanvasElement, map: MapModel) {
   };
   draw();
   if (!svg || !clear) return;
-  const whole = view.mapFrame(map, false); // zooming out ends at half the size where every known place fits
+  const whole = view.mapFrame(map, false, true); // zooming out ends at half the size where every known place fits
   let queued = false;
   enableGestures(
     svg,

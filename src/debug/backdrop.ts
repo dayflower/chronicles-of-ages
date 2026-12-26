@@ -1,5 +1,5 @@
 // Gallery of the scenery behind battles, for every medium at once. Makes no world and never touches saves.
-import { parseSeed, stream } from "../core/rng.ts";
+import { parseSeed } from "../core/rng.ts";
 import { GENERATOR_VERSION } from "../core/version.ts";
 import { MEDIA } from "../data/semantics.ts";
 import { backdrop } from "../presentation/backdrop.ts";
@@ -9,6 +9,7 @@ import { figure } from "../presentation/figure.ts";
 import { strikeOf } from "../presentation/strike.ts";
 import { themeVars } from "../presentation/theme.ts";
 import type { Medium } from "../types.ts";
+import { tint } from "./tint.ts";
 
 const LIGHTS = { dark: "暗い", light: "明るい", both: "両方" } as const;
 type Light = keyof typeof LIGHTS;
@@ -22,20 +23,6 @@ let seed = parseSeed(query.get("w") ?? "") ?? 1,
   only = MEDIA.find((m) => m.id === query.get("medium"))?.id ?? "", // one medium, drawn large
   fighters = true;
 
-// Close to what a world of this medium gets, which also shifts the hues a little.
-function colours({ id, look }: Medium, bright: boolean) {
-  const r = stream("backdrop-gallery", seed, id),
-    drift = r.range(-12, 12),
-    turn = (hue: number) => (hue + drift + 360) % 360;
-  return themeVars({
-    hue: turn(look.hue),
-    accent: turn(look.hue + 180),
-    light: bright,
-    glow: r.next(),
-    ground: { ...look.ground, hue: turn(look.ground.hue) },
-    gap: { ...look.gap, hue: turn(look.gap.hue) },
-  });
-}
 const fighter = (m: Medium, side: "hero" | "foe") => {
   const name = side === "hero" ? "主人公" : m.beasts[0];
   return h(
@@ -57,7 +44,7 @@ const fighter = (m: Medium, side: "hero" | "foe") => {
 const tile = (m: Medium, bright: boolean) =>
   h(
     "figure",
-    { style: colours(m, bright) },
+    { style: themeVars(tint(seed, m, bright)) },
     h(
       "figcaption",
       {},

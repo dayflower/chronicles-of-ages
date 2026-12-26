@@ -256,7 +256,8 @@ function paintGround(
       g.arc(x, y, radius, 0, Math.PI * 2);
       g.fill();
     };
-    for (const p of map.places) glow(p.x, p.y, form === "land" ? 260 : 115);
+    for (const p of map.places)
+      glow(p.x, p.y, form === "land" ? 260 : 115 * p.spread);
     if (form === "land")
       for (const { a, b, c } of curves)
         for (const t of [0.25, 0.5, 0.75]) {
@@ -277,7 +278,7 @@ function paintGround(
     g.fillStyle = color;
     g.strokeStyle = color;
     if (form !== "isle") {
-      g.lineWidth = (form === "block" ? 30 : 38) + grow * 2;
+      g.lineWidth = (form === "block" ? 38 : 48) + grow * 2;
       for (const { a, b, c } of curves) {
         g.beginPath();
         g.moveTo(a.x, a.y);
@@ -287,8 +288,8 @@ function paintGround(
     }
     for (const p of map.places) {
       if (form === "block") {
-        const wide = 62 + (p.x % 5) * 6,
-          tall = 40 + (p.y % 5) * 4,
+        const wide = (62 + (p.x % 5) * 6) * p.spread,
+          tall = (40 + (p.y % 5) * 4) * p.spread,
           side = p.x % 2 ? 1 : -1;
         for (const [x, y, w, h] of [
           [p.x, p.y, wide, tall],
@@ -306,9 +307,10 @@ function paintGround(
       for (let i = 0; i < 36; i++) {
         const t = (i / 36) * Math.PI * 2,
           q =
-            (form === "hollow" ? 60 : 74) +
-            Math.sin(t * 3 + p.x) * 12 +
-            Math.sin(t * 7 + p.y) * 9 * visual.rough;
+            ((form === "hollow" ? 60 : 74) +
+              Math.sin(t * 3 + p.x) * 12 +
+              Math.sin(t * 7 + p.y) * 9 * visual.rough) *
+            p.spread;
         g.lineTo(
           p.x + Math.cos(t) * (q * 1.25 + grow),
           p.y + Math.sin(t) * (q * 0.85 + grow),
@@ -350,9 +352,14 @@ export function paintTerrain(
   g.strokeStyle = css(colors.edge);
   g.lineWidth = 1.2;
   g.globalAlpha = 0.5;
-  for (let i = 0; i < (land ? 520 : 240); i++) {
-    const x = r.next() * 2200 - 600,
-      y = r.next() * 1500 - 400,
+  // Marks reach well beyond the map, for the view can be dragged past its edge.
+  const beyond = 600,
+    wide = map.width + beyond * 2,
+    tall = map.height + beyond * 2,
+    count = Math.round((wide * tall) / (land ? 6300 : 13700));
+  for (let i = 0; i < count; i++) {
+    const x = r.next() * wide - beyond,
+      y = r.next() * tall - beyond,
       s = 5 + r.next() * 11;
     if (
       x < X0 - 30 || // the margin keeps marks from popping at the edge while dragging

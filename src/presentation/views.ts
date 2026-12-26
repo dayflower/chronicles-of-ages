@@ -18,6 +18,14 @@ import { elapsed, icon, meteor, routeBend, starChart } from "./art.ts";
 import { backdrop } from "./backdrop.ts";
 import { type Attrs, type Children, h } from "./dom.ts";
 import { figure, portrait } from "./figure.ts";
+import {
+  BADGES,
+  type Badge,
+  barrier,
+  pin,
+  badges as placeBadges,
+  site,
+} from "./places.ts";
 import { relationChart } from "./relations.ts";
 import { soundButton } from "./sound.ts";
 
@@ -406,8 +414,14 @@ export function fieldView(vm: FieldModel, ui: UiState, on: Handlers) {
   );
 }
 // Chooses the visible part of the map and a label size that stays readable on the current screen.
-// Narrow screens show the surroundings while the place sheet is open, and every known place otherwise.
-export function mapFrame(map: MapModel, sheet: boolean): MapFrame {
+// Narrow screens show the surroundings while the place sheet is open. Otherwise the view holds every
+// known place, unless that would shrink the pictures too far: then it stays around the hero, and the
+// rest can be dragged into view. `whole` asks for every known place at any size.
+export function mapFrame(
+  map: MapModel,
+  sheet: boolean,
+  whole = false,
+): MapFrame {
   const W = globalThis.innerWidth ?? 1280,
     H = globalThis.innerHeight ?? 800,
     narrow = W <= 860;
@@ -421,10 +435,13 @@ export function mapFrame(map: MapModel, sheet: boolean): MapFrame {
       : map.places;
   const xs = shown.map((p) => p.x),
     ys = shown.map((p) => p.y);
-  let x = Math.min(...xs) - 90,
-    y = Math.min(...ys) - 75,
-    w = Math.max(...xs) + 90 - x,
-    h2 = Math.max(...ys) + 75 - y;
+  // Wide screens have room for the ground around the outermost places too.
+  const mx = narrow ? 90 : 140,
+    my = narrow ? 75 : 105;
+  let x = Math.min(...xs) - mx,
+    y = Math.min(...ys) - my,
+    w = Math.max(...xs) + mx - x,
+    h2 = Math.max(...ys) + my - y;
   if (w < 460) {
     x -= (460 - w) / 2;
     w = 460;
@@ -433,10 +450,24 @@ export function mapFrame(map: MapModel, sheet: boolean): MapFrame {
     y -= (280 - h2) / 2;
     h2 = 280;
   }
+  const least = narrow ? 0.5 : 0.7;
+  if (here && !whole && Math.min(aw / w, ah / h2) < least) {
+    // Keeps to the known places, so that no room is wasted beyond the outermost ones.
+    const part = (from: number, size: number, room: number, at: number) =>
+      room >= size
+        ? from
+        : Math.min(from + size - room, Math.max(from, at - room / 2));
+    const wide = Math.min(w, aw / least),
+      tall = Math.min(h2, ah / least);
+    x = part(x, w, wide, here.x);
+    y = part(y, h2, tall, here.y);
+    w = wide;
+    h2 = tall;
+  }
   const scale = Math.max(0.05, Math.min(aw / w, ah / h2));
   return { x, y, w, h: h2, font: Math.max(14, Math.min(40, 14 / scale)) };
 }
-function mapSvg(
+export function mapSvg(
   vm: { map: MapModel; place: { exits: ExitModel[] } },
   on: MapHandlers,
   frame: MapFrame,
@@ -470,11 +501,13 @@ function mapSvg(
     );
     if (r.blocked)
       svg.append(
-        h("path", {
-          d: `M${cx - 9} ${cy - 9}l18 18m0-18l-18 18`,
-          stroke: "var(--bad)",
-          "stroke-width": 5,
-        }),
+        h(
+          "g",
+          {
+            transform: `translate(${cx} ${cy}) scale(${Math.min(1.7, frame.font / 14)})`,
+          },
+          barrier(),
+        ),
       );
     if (r.oneway) {
       const t = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
@@ -487,9 +520,16 @@ function mapSvg(
       );
     }
   }
-  const boxes: { x: number; y: number; w: number }[] = [],
-    font = frame.font;
-  for (const p of vm.map.places) {
+  // On small screens the map shrinks, so its marks grow against it; pictures only a little,
+  // since places lie close together.
+  const font = frame.font,
+    big = Math.min(1.25, font / 14),
+    bold = Math.min(1.7, font / 14),
+    boxes: { x: number; y: number; w: number }[] = [],
+    names: Element[] = []; // in front of every picture
+  // Nearer places stand in front of farther ones.
+  const places = [...vm.map.places].sort((p, q) => p.y - q.y);
+  for (const p of places) {
     // Places outside a close-up can be dragged into view, so only labels inside it are kept off its edges.
     const inside =
       p.x >= frame.x &&
@@ -505,26 +545,48 @@ function mapSvg(
         !p.here,
     );
     const act = () => (p.here ? on.sheet() : reach ? on.ask(reach) : on.far(p));
-    const w = p.name.length * font;
-    let dy = 23 + font;
+    const marks: Badge[] = [];
+    if (p.working !== null) marks.push(p.working ? "working" : "stopped");
+    if (p.blight) marks.push("blight");
+    if (p.ending) marks.push("ending");
+    const w = p.name.length * font,
+      below = 17 * big + font,
+      above = -60 * big;
     const hit = (y: number) =>
       boxes.some(
         (q) =>
           Math.abs(q.x - p.x) < (q.w + w) / 2 &&
           Math.abs(q.y - y) < font * 1.15,
       ) ||
-      vm.map.places.some(
+      places.some(
         (q) =>
           q !== p &&
-          Math.abs(q.x - p.x) < w / 2 + 16 &&
-          Math.abs(q.y - y + font * 0.3) < 16 + font / 2,
+          Math.abs(q.x - p.x) < w / 2 + 40 * big &&
+          y > q.y - 46 * big &&
+          y - font < q.y + 14 * big,
       );
-    if (hit(p.y + dy)) dy = -30;
+    const dy = hit(p.y + below) && !hit(p.y + above) ? above : below;
     boxes.push({ x: p.x, y: p.y + dy, w });
     const x = inside
       ? Math.min(frame.x + frame.w - w / 2, Math.max(frame.x + w / 2, p.x)) -
         p.x
       : 0;
+    names.push(
+      h(
+        "text",
+        {
+          class: "place-name",
+          "aria-hidden": "true",
+          x: p.x + x,
+          y: p.y + dy,
+          "text-anchor": "middle",
+          "font-size": font,
+          "font-weight": p.here ? 700 : 400,
+          onclick: act,
+        },
+        p.name,
+      ),
+    );
     svg.append(
       h(
         "g",
@@ -532,7 +594,14 @@ function mapSvg(
           class: "node",
           tabindex: 0,
           role: "button",
-          "aria-label": `${p.name}${p.here ? "（現在地）" : ""}${p.trouble ? "（異変あり）" : ""}`,
+          "aria-label": [
+            p.name,
+            p.here && "（現在地）",
+            !p.visited && "（まだ見ぬ地）",
+            ...marks.map((m) => `（${BADGES[m]}）`),
+          ]
+            .filter(Boolean)
+            .join(""),
           transform: `translate(${p.x} ${p.y})`,
           onclick: act,
           onkeydown: (e: KeyboardEvent) => {
@@ -542,59 +611,36 @@ function mapSvg(
             }
           },
         },
-        h("circle", { r: 32, fill: "transparent" }),
-        p.facility
-          ? h("rect", {
-              class: "ring",
-              x: -15,
-              y: -15,
-              width: 30,
-              height: 30,
-              transform: "rotate(45)",
-              fill: p.visited ? "var(--raise)" : "var(--bg)",
-              stroke: reach || p.here ? "var(--accent)" : "var(--dim)",
-              "stroke-width": 3,
-            })
-          : h("circle", {
-              class: "ring",
-              r: 16,
-              fill: p.visited ? "var(--raise)" : "var(--bg)",
-              stroke: reach || p.here ? "var(--accent)" : "var(--dim)",
-              "stroke-width": 3,
-            }),
-        p.here && h("circle", { r: 8, fill: "var(--accent)" }),
-        p.trouble &&
-          h(
-            "text",
-            { x: 17, y: -14, "font-size": 26, style: { fill: "var(--bad)" } },
-            "！",
-          ),
-        p.blight &&
-          h("path", {
-            d: "M-30 -16q8-8 16 0t16 0",
-            fill: "none",
-            stroke: "var(--bad)",
-            "stroke-width": 3,
-          }),
-        p.mark &&
-          h("path", {
-            d: "M0 -46l5 11 12 1-9 8 3 12-11-6-11 6 3-12-9-8 12-1z",
-            fill: "var(--accent)",
-          }),
         h(
-          "text",
-          {
-            x,
-            y: dy,
-            "text-anchor": "middle",
-            "font-size": font,
-            "font-weight": p.here ? 700 : 400,
-          },
-          p.name,
+          "g",
+          { transform: `scale(${big})` },
+          h("rect", {
+            x: -46,
+            y: -50,
+            width: 92,
+            height: 68,
+            fill: "transparent",
+          }),
+          // Where one can go from here, and where one is
+          h("ellipse", {
+            class: `ring${reach || p.here ? " open" : ""}`,
+            cy: 3,
+            rx: 50,
+            ry: 16,
+          }),
+          site(vm.map.seed, { ...p, noun: p.noun ?? "" }),
+          placeBadges(marks, bold / big),
+          p.here &&
+            h(
+              "g",
+              { transform: `translate(-30 -4) scale(${bold / big})` },
+              pin(vm.map.seed, vm.map.hero.look, vm.map.hero.name),
+            ),
         ),
       ),
     );
   }
+  svg.append(...names);
   return svg;
 }
 const badges = (p: FieldModel["place"]["people"][number]) =>
@@ -1556,7 +1602,7 @@ export function epilogueView(vm: EpilogueModel, on: Handlers) {
               mapSvg(
                 { ...vm, place: { exits: [] } },
                 { sheet() {}, ask() {}, far() {} },
-                mapFrame(vm.map, false),
+                mapFrame(vm.map, false, true),
               ),
             ),
           ),

@@ -16,8 +16,9 @@ interface Scenery {
   air: Air;
 }
 
-const n = (x: number) => x.toFixed(1);
-const between = (r: Rng, lo: number, hi: number) => lo + r.next() * (hi - lo);
+export const n = (x: number) => x.toFixed(1);
+export const between = (r: Rng, lo: number, hi: number) =>
+  lo + r.next() * (hi - lo);
 // Calls draw at roughly even steps across the picture, and a little past its sides.
 const across = (r: Rng, step: number, draw: (x: number) => string) => {
   let out = "";
@@ -52,9 +53,15 @@ function skyline(
 }
 const box = (x: number, y: number, w: number, tall: number) =>
   `M${n(x)} ${n(y)}h${n(w)}v${n(tall)}h${n(-w)}Z`;
-const oval = (x: number, y: number, rx: number, ry: number) =>
+export const oval = (x: number, y: number, rx: number, ry: number) =>
   `M${n(x - rx)} ${n(y)}a${n(rx)} ${n(ry)} 0 1 0 ${n(rx * 2)} 0a${n(rx)} ${n(ry)} 0 1 0 ${n(-rx * 2)} 0Z`;
-const spike = (x: number, y: number, wide: number, tall: number, lean = 0) =>
+export const spike = (
+  x: number,
+  y: number,
+  wide: number,
+  tall: number,
+  lean = 0,
+) =>
   `M${n(x - wide / 2)} ${n(y)}L${n(x + lean)} ${n(y - tall)}L${n(x + wide / 2)} ${n(y)}Z`;
 const cloud = (x: number, y: number, s: number) =>
   oval(x, y, s, s * 0.28) +

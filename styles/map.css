@@ -1,0 +1,123 @@
+/* Places, badges and the pin on the map */
+.site path,
+.badge path,
+.barrier path {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.site {
+  --shape: color-mix(in oklab, var(--ink) 48%, var(--ground));
+  --deep: color-mix(in oklab, var(--ink) 25%, var(--ground));
+  --plot: color-mix(in oklab, var(--edge) 34%, var(--ground));
+}
+.site .plot {
+  fill: var(--plot);
+}
+.site .pool,
+.site .gaps {
+  fill: var(--gap);
+}
+.site .back {
+  fill: var(--deep);
+}
+.site .front,
+.site .over {
+  fill: var(--shape);
+}
+.site .lines {
+  fill: none;
+  stroke: var(--shape);
+  stroke-width: 1.6;
+}
+.site .veil {
+  fill: color-mix(in oklab, var(--ink) 34%, var(--ground));
+  opacity: 0.8;
+}
+.site .building {
+  --shape: color-mix(in oklab, var(--ink) 84%, var(--ground));
+}
+.site .body {
+  fill: var(--shape);
+}
+.site .rim {
+  fill: var(--plot);
+  stroke: var(--plot);
+  stroke-width: 5;
+}
+/* Sinks towards the ground, which works on light and dark worlds alike. */
+.site.unseen,
+.site.unseen .building {
+  --shape: color-mix(in oklab, var(--edge) 55%, var(--ground));
+  --deep: color-mix(in oklab, var(--edge) 32%, var(--ground));
+  --plot: color-mix(in oklab, var(--edge) 14%, var(--ground));
+}
+.site.unseen .building {
+  --shape: color-mix(in oklab, var(--edge) 85%, var(--ground));
+}
+/* Caves would be mere lumps without their mouths, so those stay as a faint shade. */
+.site.unseen .gaps {
+  fill: var(--deep);
+}
+.site.unseen .over,
+.site.unseen .lines,
+.site.unseen .veil {
+  display: none;
+}
+.badge {
+  --tone: var(--dim);
+}
+.badge.working {
+  --tone: var(--good);
+}
+.badge.blight {
+  --tone: var(--blight);
+}
+.badge.ending {
+  --tone: var(--accent);
+}
+.badge circle {
+  fill: var(--bg);
+  stroke: var(--tone);
+  stroke-width: 1.5;
+}
+.badge .solid {
+  fill: var(--tone);
+}
+.badge .stroke {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 2;
+}
+/* The triangle stays whole but faint, so that the stroke across it stands out. */
+.badge.stopped .solid {
+  opacity: 0.5;
+}
+.barrier path {
+  fill: none;
+  stroke: var(--bad);
+  stroke-width: 5;
+}
+.barrier .rim {
+  stroke: var(--bg);
+  stroke-width: 9;
+}
+.pin .body {
+  fill: var(--accent);
+  stroke: var(--bg);
+  stroke-width: 1.5;
+}
+.pin .card-face {
+  fill: oklch(var(--card-l) 0.05 var(--hue));
+}
+/* Around the places one can go to from here */
+.node .ring {
+  fill: none;
+  stroke: none;
+}
+.node .ring.open {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.place-name {
+  cursor: pointer;
+}

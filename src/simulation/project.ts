@@ -496,6 +496,38 @@ function exits(ses: Session, here: string, seen: Set<string>) {
       };
     });
 }
+// How far the ground of a place may spread, as a multiple of its least size, before it would touch
+// that of its nearest neighbour. Unknown neighbours count too, so that discovering one does not
+// make the ground shrink.
+function spreadOf(def: Definition, place: string): number {
+  const { x, y } = def.map.pos[place],
+    room = Object.entries(def.map.pos)
+      .filter(([id]) => id !== place)
+      .map(([, q]) => Math.hypot((q.x - x) / 108, (q.y - y) / 74) / 2);
+  return Math.max(1, Math.min(1.6, ...room));
+}
+// The facility the player knows of at a place: what to draw, and whether it runs. One that has
+// stopped goes before one that runs, and a cell, which does neither, comes last.
+function facilityAt(
+  S: State,
+  def: Definition,
+  place: string,
+  seen: Set<string>,
+): { facility: string | null; working: boolean | null } {
+  const known = ofKind(S, "facility").filter(
+      (f) => seen.has(f) && placeOf(S, f) === place,
+    ),
+    real = known.filter((f) => !ent(S, f).cell),
+    shown = real.find((f) => !prop(S, f, "working")) ?? real[0];
+  if (!shown) return { facility: known.length ? "cell" : null, working: null };
+  return {
+    facility:
+      def.frame.principles
+        .flatMap((p) => p.facility)
+        .find((w) => nameOf(S, shown).endsWith(`の${w}`)) ?? "",
+    working: Boolean(prop(S, shown, "working")),
+  };
+}
 function mapView(
   ses: Session,
   def: Definition,
@@ -509,25 +541,20 @@ function mapView(
       id: p,
       name: nameOf(S, p),
       ...def.map.pos[p],
+      spread: spreadOf(def, p),
       visited: ses.visited.includes(p),
       here: p === here,
-      trouble: ofKind(S, "facility").some(
-        (f) =>
-          seen.has(f) &&
-          !ent(S, f).cell &&
-          placeOf(S, f) === p &&
-          !prop(S, f, "working"),
+      noun: def.frame.medium.places.find((w) =>
+        nameOf(S, p).endsWith(`の${w}`),
       ),
-      facility: ofKind(S, "facility").some(
-        (f) => seen.has(f) && placeOf(S, f) === p,
-      ),
+      ...facilityAt(S, def, p, seen),
       blight: to(S, "at", p).some(
         (r) =>
           ent(S, r.from).kind === "phenomenon" &&
           seen.has(r.from) &&
           (prop(S, r.from, "strength") ?? 0) > 0,
       ),
-      mark: ses.endings.some(
+      ending: ses.endings.some(
         (e) => e.discovered && e.satisfied && e.finalAction.place === p,
       ),
     }));
@@ -561,6 +588,7 @@ function mapView(
     height: def.map.height,
     terrain: def.map.terrain,
     seed: def.worldSeed,
+    hero: { name: nameOf(S, def.hero), look: lookOf(S, def.hero) },
     places,
     routes,
   };
