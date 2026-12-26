@@ -732,6 +732,7 @@ function render() {
   const settle = watch(app);
   settle({ ...draw(), tab: `${ui.tab} ${ui.side}` });
 }
+let handWidth = 0; // the width of the window when the hand was last drawn
 // Returns what is now on show.
 function draw(): Omit<Place, "tab"> {
   stopFight();
@@ -753,7 +754,10 @@ function draw(): Omit<Place, "tab"> {
   const focus = document.activeElement?.closest?.(".pane")
     ? app.querySelector(".pane")?.scrollTop
     : null;
-  const hand = app.querySelector(".hand")?.scrollLeft,
+  const oldHand = app.querySelector<HTMLElement>(".hand"),
+    hand = oldHand?.scrollLeft,
+    // The hand never gets lower during a battle, however few cards are left. Another width starts afresh.
+    room = handWidth === innerWidth ? oldHand?.offsetHeight : 0,
     sheet = app.querySelector(".sheet")?.scrollTop,
     box = app.querySelector(".dialog"),
     boxTop = box?.scrollTop,
@@ -796,6 +800,9 @@ function draw(): Omit<Place, "tab"> {
       if (at && el) el[side] = at;
     };
     restore(".pane", "scrollTop", focus);
+    const newHand = app.querySelector<HTMLElement>(".hand");
+    if (newHand && room) newHand.style.minHeight = `${room}px`;
+    handWidth = innerWidth;
     restore(".hand", "scrollLeft", hand);
     restore(".sheet", "scrollTop", sheet);
     // The same box drawn again keeps its place; a new one starts at the top.

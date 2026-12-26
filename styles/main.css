@@ -1184,10 +1184,17 @@ button.card:disabled {
   gap: 10px;
   padding: 6px clamp(12px, 5vw, 80px) max(16px, env(safe-area-inset-bottom));
   overflow-x: auto;
+  /* Keeps the room of a card when none is left. */
+  --card-h: 190px;
+  min-height: calc(
+    var(--card-h) +
+    6px +
+    max(16px, env(safe-area-inset-bottom))
+  );
 }
 .hand .card {
   flex: 0 0 172px;
-  min-height: 190px;
+  min-height: var(--card-h);
 }
 .hand button.card {
   /* A long press looks at the forecast; it must not select or call up a menu. */
@@ -1534,9 +1541,11 @@ button:is(:active, .card:hover):not(:disabled)::after {
   .fighter {
     gap: 5px;
   }
+  .hand {
+    --card-h: 176px;
+  }
   .hand .card {
     flex-basis: 152px;
-    min-height: 176px;
     padding: 8px;
   }
   .cards {
