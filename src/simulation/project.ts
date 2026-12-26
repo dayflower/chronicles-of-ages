@@ -11,6 +11,7 @@ import {
   asRoute,
   ent,
   feels,
+  from,
   has,
   ofKind,
   one,
@@ -85,7 +86,9 @@ export type EpilogueModel = Omit<
   mode: "epilogue";
   pending: null;
   epilogue: ReturnType<typeof epilogueView>;
-  disclosure: ReturnType<typeof disclosure> | null;
+  disclosure:
+    | (ReturnType<typeof disclosure> & { chart: ReturnType<typeof fullChart> })
+    | null;
 };
 export type ViewModel = BattleModel | FieldModel | EpilogueModel;
 export type CardModel = ReturnType<typeof cardView>;
@@ -102,6 +105,11 @@ export interface BondModel {
   strained: boolean;
 }
 export type DepartedModel = ReturnType<typeof departedViews>[number];
+// What the relationship chart needs. Strong feelings between others are told only after the ending.
+export type ChartModel = Pick<FieldModel, "seeds" | "departed" | "bonds"> & {
+  hero: FieldModel["hero"] & { leanings?: string[] };
+  people: (FieldModel["people"][number] & { leanings?: string[] })[];
+};
 export type ExitModel = ReturnType<typeof exits>[number];
 
 export function project(
@@ -122,7 +130,9 @@ export function project(
       ...view,
       mode: "epilogue",
       epilogue: epilogueView(ses, def),
-      disclosure: viewer.disclose ? disclosure(ses, def) : null,
+      disclosure: viewer.disclose
+        ? { ...disclosure(ses, def), chart: fullChart(ses, def, view.hero) }
+        : null,
     };
   return { ...view, mode: "field", pending: pendingView(ses, def, events) };
 }
@@ -172,7 +182,12 @@ function fieldModel(ses: Session, def: Definition, events: Subject[]) {
     here = siteOfPlace(S, hero),
     n = (id: string | null | undefined) => nameOf(S, id);
   const seen = new Set(ses.seen);
-  const departed = departedViews(S, def);
+  const scope: Scope = {
+    all: false,
+    seen: (id) => seen.has(id),
+    told: (i) => known(S, i),
+  };
+  const departed = departedViews(S, def, scope);
   const wants = H.values
     .filter((v) => !evaluate(S, v.desired) && v.importance >= 25)
     .sort((a, b) => b.importance - a.importance);
@@ -187,9 +202,7 @@ function fieldModel(ses: Session, def: Definition, events: Subject[]) {
       body: bodyWord(def, H.sapient),
       look: lookOf(S, hero),
       gender: genderWord(S, hero),
-      ties: [...new Set(H.ties.map((t) => t.to))]
-        .filter((q) => seen.has(q))
-        .map((q) => tieText(S, hero, q, n(q))),
+      ties: tieTexts(S, hero, hero, scope),
       coin: def.frame.coin
         ? { name: def.frame.coin, n: prop(S, hero, "coin") ?? 0 }
         : null,
@@ -235,37 +248,11 @@ function fieldModel(ses: Session, def: Definition, events: Subject[]) {
       origin: cardOrigin(S, def, def.cards[c.defId]),
     })),
     items: to(S, "ownedBy", hero).map((r) => itemView(S, def, r.from)),
-    people: ofKind(S, "person")
-      .filter((p) => p !== hero && !ent(S, p).historic && seen.has(p))
-      .map((p) => ({
-        id: p,
-        name: n(p),
-        role: asPerson(S, p).roleWord,
-        body: bodyWord(def, asPerson(S, p).sapient),
-        look: lookOf(S, p),
-        alive: alive(S, p),
-        place:
-          ses.visited.includes(placeOf(S, p) ?? "") ||
-          known(
-            S,
-            ofKind(S, "info").find((i) => asInfo(S, i).holder === p) ?? "",
-          )
-            ? n(placeOf(S, p))
-            : null,
-        feeling: feelWord(feels(S, p, hero)),
-        tone: feelTone(feels(S, p, hero)),
-        gender: genderWord(S, p),
-        ties: [...new Set(asPerson(S, p).ties.map((t) => t.to))]
-          .filter((q) => q === hero || seen.has(q))
-          .map((q) => tieText(S, p, q, q === hero ? "あなた" : n(q))),
-        office: to(S, "heldBy", p)
-          .filter((r) => seen.has(r.from))
-          .map((r) => n(r.from)),
-      })),
+    people: peopleViews(ses, def, scope),
     departed,
     bonds: [
-      ...bondViews(S, hero, seen),
-      ...deathBonds(S, hero, seen, departed),
+      ...bondViews(S, hero, scope),
+      ...deathBonds(S, hero, scope, departed),
     ],
     records: ofKind(S, "info")
       .filter((i) => known(S, i))
@@ -328,10 +315,82 @@ const feelWord = (v: number) =>
             : "あなたに敵意を抱いている";
 const feelTone = (v: number): "good" | "even" | "bad" =>
   v >= 10 ? "good" : v > -15 ? "even" : "bad";
-// Ties between the hero and the people met so far. How others feel about each other is not shown.
-function bondViews(S: State, hero: string, seen: Set<string>) {
+// How much of the world a view may tell: what the hero has seen and learned, or everything after the ending.
+interface Scope {
+  all: boolean;
+  seen(id: string): boolean;
+  told(info: string): boolean;
+}
+const EVERYTHING: Scope = { all: true, seen: () => true, told: () => true };
+const tieTexts = (S: State, p: string, hero: string, scope: Scope) =>
+  [...new Set(asPerson(S, p).ties.map((t) => t.to))]
+    .filter((q) => q === hero || scope.seen(q))
+    .map((q) => tieText(S, p, q, q === hero ? "あなた" : nameOf(S, q)));
+function peopleViews(ses: Session, def: Definition, scope: Scope) {
+  const S = ses.S,
+    hero = def.hero,
+    n = (id: string | null | undefined) => nameOf(S, id);
+  return ofKind(S, "person")
+    .filter((p) => p !== hero && !ent(S, p).historic && scope.seen(p))
+    .map((p) => ({
+      id: p,
+      name: n(p),
+      role: asPerson(S, p).roleWord,
+      body: bodyWord(def, asPerson(S, p).sapient),
+      look: lookOf(S, p),
+      alive: alive(S, p),
+      met: ses.seen.includes(p),
+      place:
+        ses.visited.includes(placeOf(S, p) ?? "") ||
+        known(S, ofKind(S, "info").find((i) => asInfo(S, i).holder === p) ?? "")
+          ? n(placeOf(S, p))
+          : null,
+      feeling: feelWord(feels(S, p, hero)),
+      tone: feelTone(feels(S, p, hero)),
+      gender: genderWord(S, p),
+      ties: tieTexts(S, p, hero, scope),
+      office: to(S, "heldBy", p)
+        .filter((r) => scope.seen(r.from))
+        .map((r) => n(r.from)),
+    }));
+}
+// Everyone in the world and all that ties them, only on request after the ending.
+function fullChart(
+  ses: Session,
+  def: Definition,
+  hero: ReturnType<typeof fieldModel>["hero"],
+) {
+  const S = ses.S,
+    departed = departedViews(S, def, EVERYTHING);
+  // What others feel for the hero has a line of its own.
+  const leanings = (p: string) =>
+    from(S, "feels", p)
+      .filter((r) => r.to !== hero.id && Math.abs(r.value ?? 0) >= 45)
+      .map(
+        (r) => `${nameOf(S, r.to)}に${(r.value ?? 0) > 0 ? "好意" : "反感"}`,
+      );
+  return {
+    seeds: head(ses, def).seeds,
+    hero: {
+      ...hero,
+      ties: tieTexts(S, hero.id, hero.id, EVERYTHING),
+      leanings: leanings(hero.id),
+    },
+    people: peopleViews(ses, def, EVERYTHING).map((p) => ({
+      ...p,
+      leanings: leanings(p.id),
+    })),
+    departed,
+    bonds: [
+      ...bondViews(S, hero.id, EVERYTHING),
+      ...deathBonds(S, hero.id, EVERYTHING, departed),
+    ],
+  };
+}
+// Ties between the hero and the people in scope. How others feel about each other is not shown.
+function bondViews(S: State, hero: string, scope: Scope) {
   const met = ofKind(S, "person").filter(
-    (p) => p === hero || (!ent(S, p).historic && seen.has(p)),
+    (p) => p === hero || (!ent(S, p).historic && scope.seen(p)),
   );
   return met.flatMap((a, i) =>
     met.slice(i + 1).flatMap((b) => {
@@ -343,12 +402,14 @@ function bondViews(S: State, hero: string, seen: Set<string>) {
 
 // People who died before the story began, once the hero has learned how. Each part appears only
 // when a known record tells it: a deed names the killer, a motive of revenge names the mourner.
-function departedViews(S: State, def: Definition) {
-  const records = ofKind(S, "info").filter((i) => known(S, i));
-  const motives = def.past.filter((h) =>
-    records.some(
-      (i) => asInfo(S, i).fact === "motive" && asInfo(S, i).change === h.id,
-    ),
+function departedViews(S: State, def: Definition, scope: Scope) {
+  const records = ofKind(S, "info").filter(scope.told);
+  const motives = def.past.filter(
+    (h) =>
+      scope.all ||
+      records.some(
+        (i) => asInfo(S, i).fact === "motive" && asInfo(S, i).change === h.id,
+      ),
   );
   return def.past.flatMap((h) => {
     if (h.kind !== "slay" || !asPerson(S, h.target).historic) return [];
@@ -363,7 +424,7 @@ function departedViews(S: State, def: Definition) {
     const hidden = motives.some(
       (m) => m.reason.type === "concealment" && m.reason.deed === h.id,
     );
-    if (!deed && !mourners.length && !hidden) return [];
+    if (!scope.all && !deed && !mourners.length && !hidden) return [];
     return [
       {
         id: h.target,
@@ -386,11 +447,11 @@ function departedViews(S: State, def: Definition) {
 function deathBonds(
   S: State,
   hero: string,
-  seen: Set<string>,
+  scope: Scope,
   departed: DepartedModel[],
 ): BondModel[] {
   const shown = (p: string | null): p is string =>
-    p !== null && (p === hero || (seen.has(p) && !asPerson(S, p).historic));
+    p !== null && (p === hero || (scope.seen(p) && !asPerson(S, p).historic));
   return departed.flatMap((d) => {
     const bond = (
       a: string,

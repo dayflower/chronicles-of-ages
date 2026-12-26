@@ -1,6 +1,6 @@
 // Relationship chart: the hero in the middle, everyone met so far and the known dead around, and the ties between them.
 
-import type { BondModel, FieldModel } from "../simulation/project.ts";
+import type { BondModel, ChartModel } from "../simulation/project.ts";
 import { h } from "./dom.ts";
 import { bust, CARD, FRAME, toneOf } from "./figure.ts";
 
@@ -88,25 +88,137 @@ function arrowHead(a: Point, c: Point, b: Point, half: number) {
 
 const tieLabel = (b: BondModel) => `${b.label}${b.strained ? "・不仲" : ""}`;
 
-export function relationChart(vm: FieldModel, width: number) {
-  const { hero } = vm,
-    height = width < 480 ? 490 : 510,
-    centre = { x: width / 2, y: height / 2 - 8 };
-  const rx = width / 2 - 52,
-    ry = height / 2 - 60;
+const HALF_LETTER = 6.5; // half the width of one letter of a name
+export interface Seat {
+  name: string;
+  scale: number;
+}
+interface Box {
+  l: number;
+  r: number;
+  t: number;
+  b: number;
+}
+// The card and the name below it, for someone at a point of the chart.
+function boxes(s: Seat, p: Point, width: number): Box[] {
+  const w = (CARD.w / 2) * s.scale,
+    v = (CARD.h / 2) * s.scale,
+    half = s.name.length * HALF_LETTER,
+    x = Math.min(width - half - 2, Math.max(half + 2, p.x));
+  return [
+    { l: p.x - w, r: p.x + w, t: p.y - v, b: p.y + v },
+    { l: x - half, r: x + half, t: p.y + v + 3, b: p.y + v + 18 },
+  ];
+}
+const apart = (a: Box, b: Box) =>
+  a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t;
+// A spot for the word of a tie near its curve, clear of everything in `taken`. Null when there is none.
+export function wordSpot(
+  a: Point,
+  c: Point,
+  b: Point,
+  letters: number,
+  taken: Box[],
+  width: number,
+): { at: Point; box: Box } | null {
+  const half = letters * 6 + 2;
+  for (const off of [0, 12, -12, 24, -24, 36, -36, 48, -48])
+    for (const t of [0.5, 0.42, 0.58, 0.34, 0.66]) {
+      const p = along(a, c, b, t),
+        q = along(a, c, b, t + 0.05),
+        len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+      const at = {
+        x: p.x - ((q.y - p.y) / len) * off,
+        y: p.y + ((q.x - p.x) / len) * off,
+      };
+      const box = {
+        l: at.x - half,
+        r: at.x + half,
+        t: at.y - 8,
+        b: at.y + 8,
+      };
+      if (box.l >= 0 && box.r <= width && taken.every((x) => apart(x, box)))
+        return { at, box };
+    }
+  return null;
+}
+// Angles that put `n` people at equal steps along the ellipse, starting from the top.
+function evenAngles(n: number, rx: number, ry: number): number[] {
+  const steps = 720,
+    walked = [0];
+  for (let i = 1; i <= steps; i++) {
+    const t = ((i - 0.5) / steps) * 2 * Math.PI;
+    walked.push(walked[i - 1] + Math.hypot(Math.cos(t) * rx, Math.sin(t) * ry));
+  }
+  return Array.from({ length: n }, (_, i) => {
+    const at = walked.findIndex((w) => w >= (i / n) * walked[steps]);
+    return (at / steps - 0.25) * 2 * Math.PI;
+  });
+}
+// Seats people around the hero. The chart grows taller only when cards or names would cover each other.
+export function seat(hero: Seat, around: Seat[], width: number) {
+  const slots = Math.max(3, around.length); // two people must not face each other across the hero
+  const plan = (height: number, even: boolean) => {
+    const centre = { x: width / 2, y: height / 2 - 8 },
+      rx = width / 2 - 52,
+      ry = height / 2 - 60;
+    const angles = even
+      ? evenAngles(slots, rx, ry)
+      : Array.from(
+          { length: slots },
+          (_, i) => ((i / slots) * 2 - 0.5) * Math.PI,
+        );
+    const units = around.map((_, i) => ({
+      x: Math.cos(angles[i]),
+      y: Math.sin(angles[i]),
+    }));
+    const taken = [
+      boxes(hero, centre, width),
+      ...around.map((s, i) =>
+        boxes(
+          s,
+          { x: centre.x + units[i].x * rx, y: centre.y + units[i].y * ry },
+          width,
+        ),
+      ),
+    ];
+    const clear = taken.every((mine, i) =>
+      taken
+        .slice(i + 1)
+        .every((yours) => mine.every((a) => yours.every((b) => apart(a, b)))),
+    );
+    return { height, centre, rx, ry, units, taken, clear };
+  };
+  const base = width < 480 ? 490 : 510;
+  let best = plan(base, false);
+  for (let height = base; !best.clear && height <= 900; height += 10)
+    best = plan(height, true);
+  return best;
+}
+
+const DEPARTED = 0.8; // size of the cards of those who died before the story
+
+export function relationChart(vm: ChartModel, width: number) {
+  const { hero } = vm;
   const order = arrange(
     [...vm.people, ...vm.departed].map((p) => p.id),
     vm.bonds
       .filter((b) => b.a !== hero.id && b.b !== hero.id)
       .map((b) => [b.a, b.b]),
   );
-  const slots = Math.max(3, order.length); // two people must not face each other across the hero
-  const unit = new Map(
-    order.map((id, i) => {
-      const t = ((i / slots) * 2 - 0.5) * Math.PI;
-      return [id, { x: Math.cos(t), y: Math.sin(t) }];
-    }),
+  const seats = new Map<string, Seat>([
+    ...vm.people.map((p): [string, Seat] => [p.id, { name: p.name, scale: 1 }]),
+    ...vm.departed.map((p): [string, Seat] => [
+      p.id,
+      { name: p.name, scale: DEPARTED },
+    ]),
+  ]);
+  const { height, centre, rx, ry, units, taken } = seat(
+    { name: hero.name, scale: 1 },
+    order.map((id) => seats.get(id) as Seat),
+    width,
   );
+  const unit = new Map(order.map((id, i) => [id, units[i]]));
   const place = (p: Point): Point => ({
     x: centre.x + p.x * rx,
     y: centre.y + p.y * ry,
@@ -115,10 +227,10 @@ export function relationChart(vm: FieldModel, width: number) {
 
   const halfName = (id: string) =>
     ([hero, ...vm.people, ...vm.departed].find((p) => p.id === id)?.name
-      .length ?? 0) * 6.5;
+      .length ?? 0) * HALF_LETTER;
 
   const feelings = vm.people
-    .filter((p) => p.alive)
+    .filter((p) => p.alive && p.met)
     .map((p) => {
       const a = at(p.id);
       return {
@@ -131,7 +243,14 @@ export function relationChart(vm: FieldModel, width: number) {
         label: null,
       };
     });
-  const ties = vm.bonds.map((bond) => {
+  const blocked = taken.flat();
+  // The legend explains the ties to the dead; their words appear only on request, so the others choose a spot first.
+  const spoken = (b: BondModel) => b.kind !== "slain" && b.kind !== "mourned";
+  const bonds = [
+    ...vm.bonds.filter(spoken),
+    ...vm.bonds.filter((b) => !spoken(b)),
+  ];
+  const ties = bonds.map((bond) => {
     const a = at(bond.a),
       b = at(bond.b);
     const ua = unit.get(bond.a),
@@ -147,10 +266,12 @@ export function relationChart(vm: FieldModel, width: number) {
       };
     }
     const c = { x: 2 * m.x - (a.x + b.x) / 2, y: 2 * m.y - (a.y + b.y) / 2 };
+    const spot = wordSpot(a, c, b, tieLabel(bond).length, blocked, width),
+      word = spot?.at ?? m;
+    if (spot) blocked.push(spot.box);
     return {
       ends: [bond.a, bond.b],
-      // The legend explains these lines; words appear only on request, to keep names readable.
-      quiet: bond.kind === "slain" || bond.kind === "mourned",
+      quiet: !spoken(bond) || !spot, // a word without a free spot would hide a name
       name: `tie ${bond.kind}${bond.strained ? " strained" : ""}`,
       el: h(
         "g",
@@ -164,7 +285,7 @@ export function relationChart(vm: FieldModel, width: number) {
       ),
       label: h(
         "text",
-        { x: m.x, y: m.y + 4, "text-anchor": "middle", "font-size": 12 },
+        { x: word.x, y: word.y + 4, "text-anchor": "middle", "font-size": 12 },
         tieLabel(bond),
       ),
     };
@@ -178,7 +299,7 @@ export function relationChart(vm: FieldModel, width: number) {
       alive: true,
       scale: 1,
       title: `${hero.role}の${hero.name}（あなた）`,
-      facts: [hero.body, hero.gender, ...hero.ties],
+      facts: [hero.body, hero.gender, ...hero.ties, ...(hero.leanings ?? [])],
       state: "",
     },
     ...vm.people.map((p) => ({
@@ -188,15 +309,20 @@ export function relationChart(vm: FieldModel, width: number) {
       alive: p.alive,
       scale: 1,
       title: `${p.role}の${p.name}`,
-      facts: [p.body, p.gender, ...p.office, ...p.ties],
-      state: p.alive ? p.feeling : "もうこの世にいない",
+      facts: [p.body, p.gender, ...p.office, ...p.ties, ...(p.leanings ?? [])],
+      state: [
+        p.met ? "" : "出会うことはなかった",
+        p.alive ? (p.met ? p.feeling : "") : "もうこの世にいない",
+      ]
+        .filter(Boolean)
+        .join("。"),
     })),
     ...vm.departed.map((p) => ({
       id: p.id,
       name: p.name,
       look: p.look,
       alive: false,
-      scale: 0.8,
+      scale: DEPARTED,
       title: p.name,
       facts: ["故人", p.body, p.gender],
       state: p.account,

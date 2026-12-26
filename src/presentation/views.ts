@@ -18,6 +18,7 @@ import { elapsed, icon, meteor, routeBend, starChart } from "./art.ts";
 import { backdrop } from "./backdrop.ts";
 import { type Attrs, type Children, h } from "./dom.ts";
 import { figure, portrait } from "./figure.ts";
+import { relationChart } from "./relations.ts";
 import { soundButton } from "./sound.ts";
 
 export type TabName = "goal" | "deck" | "items" | "people" | "log";
@@ -1542,8 +1543,8 @@ export function epilogueView(vm: EpilogueModel, on: Handlers) {
           h(
             "section",
             {},
-            h("h2", {}, "人と人"),
-            d.bonds.map((t) => h("p", { class: "small" }, t)),
+            h("h2", {}, "すべての人々"),
+            relationChart(d.chart, Math.min(720, innerWidth - 40)),
           ),
           h(
             "section",

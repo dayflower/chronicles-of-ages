@@ -24,7 +24,7 @@ import {
   tieWord,
   valueReason,
 } from "../src/language/describe.ts";
-import { arrange } from "../src/presentation/relations.ts";
+import { arrange, seat, wordSpot } from "../src/presentation/relations.ts";
 import { project } from "../src/simulation/project.ts";
 import { start } from "../src/simulation/session.ts";
 import type { State, TieKind } from "../src/types.ts";
@@ -204,6 +204,79 @@ test("the chart keeps related people next to each other", () => {
   };
   assert.deepEqual([gap("a", "d"), gap("d", "b"), gap("c", "f")], [1, 1, 1]);
   assert.deepEqual(arrange([], []), []);
+});
+
+test("cards and names never cover each other in the chart", () => {
+  for (const width of [335, 343, 576, 720])
+    for (let n = 1; n <= 13; n++) {
+      const around = Array.from({ length: n }, (_, i) => ({
+        name: "あ".repeat(3 + (i % 3)),
+        scale: 1,
+      }));
+      const plan = seat({ name: "主人公", scale: 1 }, around, width);
+      assert.ok(plan.clear, `${n} around at ${width}`);
+      assert.ok(plan.height <= 700, `${n} at ${width}: ${plan.height}`);
+    }
+  assert.equal(seat({ name: "主", scale: 1 }, [], 335).height, 490);
+});
+
+test("the word of a tie steps aside for a name, or reports that it cannot", () => {
+  const a = { x: 100, y: 50 },
+    c = { x: 100, y: 100 },
+    b = { x: 100, y: 150 };
+  assert.deepEqual(wordSpot(a, c, b, 2, [], 200)?.at, { x: 100, y: 100 });
+  const name = { l: 85, r: 115, t: 60, b: 140 },
+    box = wordSpot(a, c, b, 2, [name], 200)?.box;
+  assert.ok(box && (box.r <= name.l || box.l >= name.r));
+  const wall = { l: 0, r: 200, t: 0, b: 200 };
+  assert.equal(wordSpot(a, c, b, 2, [wall], 200), null);
+});
+
+test("everyone appears once the world is laid open, and not before", () => {
+  // Seeds 38 and 79 hold the most ties and the most people.
+  for (const seed of [2, 8, 38, 79]) {
+    const d = world(seed),
+      s = start(d, 1),
+      S = s.S;
+    const over = { ...s, seen: [], over: { ending: s.endings[0].id } };
+    const plain = project(over, d),
+      open = project(over, d, { disclose: true });
+    assert.ok(plain.mode === "epilogue" && open.mode === "epilogue");
+    assert.equal(plain.disclosure, null);
+    assert.deepEqual([plain.people, open.people], [[], []]);
+    const chart = open.disclosure?.chart;
+    assert.ok(chart);
+    const ids = [chart.hero, ...chart.people, ...chart.departed].map(
+      (p) => p.id,
+    );
+    assert.deepEqual([...ids].sort(), [...ofKind(S, "person")].sort());
+    assert.ok(chart.people.every((p) => !p.met));
+    const lines = (kind: string) =>
+      chart.bonds.filter((b) => b.kind === kind).map((b) => `${b.a} ${b.b}`);
+    for (const b of chart.bonds)
+      assert.ok(ids.includes(b.a) && ids.includes(b.b));
+    const living = ofKind(S, "person").filter((p) => !asPerson(S, p).historic);
+    assert.equal(
+      chart.bonds.filter((b) => !["slain", "mourned"].includes(b.kind)).length,
+      living.flatMap((p, i) =>
+        living.slice(i + 1).filter((q) => bondOf(S, p, q)),
+      ).length,
+    );
+    const dead = (id: string) => asPerson(S, id).historic;
+    assert.deepEqual(
+      lines("slain"),
+      d.past
+        .filter((h) => h.kind === "slay" && dead(h.target))
+        .map((h) => `${h.actor} ${h.target}`),
+    );
+    assert.deepEqual(
+      lines("mourned").sort(),
+      d.past
+        .filter((h) => h.reason.type === "vengeance")
+        .map((h) => `${h.actor} ${h.reason.who}`)
+        .sort(),
+    );
+  }
 });
 
 test("the long dead appear only as far as known records tell", () => {

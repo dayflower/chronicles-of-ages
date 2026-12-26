@@ -202,11 +202,5 @@ export function disclosure(ses: Session, def: Definition) {
       .filter((i) => !prop(S, i, "discovered") && !prop(S, i, "public"))
       .map((i) => infoText(S, def, i)),
     endings: ses.endings.map((e) => endingText(S, def, e)),
-    bonds: Object.values(S.rels)
-      .filter((r) => r.type === "feels" && Math.abs(r.value ?? 0) >= 45)
-      .map(
-        (r) =>
-          `${nameOf(S, r.from)} → ${nameOf(S, r.to)}：${(r.value ?? 0) > 0 ? "好意" : "反感"}`,
-      ),
   };
 }
