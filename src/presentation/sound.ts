@@ -50,7 +50,7 @@ function apply() {
   const own = (c: Channel) => (silent(c) ? 0 : c.level),
     volume = (c: Channel) => own(settings.master) * own(c);
   // Music plays all the time and the cues only now and then, so it stays behind them.
-  setMusicVolume(volume(settings.music) * 0.75);
+  setMusicVolume(volume(settings.music) * 0.42);
   setCueVolume(volume(settings.cues) * 2);
 }
 export function loadSound() {
