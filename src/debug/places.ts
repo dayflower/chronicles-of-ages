@@ -85,6 +85,9 @@ const spot = (
   land,
   facility,
   working,
+  facilities: facility
+    ? [{ id: `fa:${facility}`, name: `糧の${facility}`, working }]
+    : [],
   visited: true,
   spread: 1,
   here: false,

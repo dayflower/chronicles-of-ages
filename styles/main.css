@@ -1343,6 +1343,10 @@ button:hover:not(:disabled) {
   text-align: left;
   line-height: 1.4;
 }
+/* Only tells what is there, so it lines up with the buttons without looking like one. */
+.thing.still {
+  padding: 4px calc(1em + 1px);
+}
 .thing .tag {
   color: var(--dim);
   white-space: nowrap;

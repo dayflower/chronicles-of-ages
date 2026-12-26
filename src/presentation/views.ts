@@ -556,6 +556,9 @@ export function mapSvg(
     const act = () => (p.here ? on.sheet() : reach ? on.ask(reach) : on.far(p));
     const marks: Badge[] = [];
     if (p.working !== null) marks.push(p.working ? "working" : "stopped");
+    // Names every known facility, since the picture shows one of them and only its kind.
+    const sites = p.facilities.map(facilityText).join("、"),
+      titles = { working: sites, stopped: sites };
     if (p.blight) marks.push("blight");
     if (p.ending) marks.push("ending");
     const w = p.name.length * font,
@@ -607,7 +610,10 @@ export function mapSvg(
             p.name,
             p.here && "（現在地）",
             !p.visited && "（まだ見ぬ地）",
-            ...marks.map((m) => `（${BADGES[m]}）`),
+            sites && `（${sites}）`,
+            ...marks
+              .filter((m) => m !== "working" && m !== "stopped")
+              .map((m) => `（${BADGES[m]}）`),
           ]
             .filter(Boolean)
             .join(""),
@@ -620,6 +626,7 @@ export function mapSvg(
             }
           },
         },
+        sites && h("title", {}, sites),
         h(
           "g",
           { transform: `scale(${big})` },
@@ -638,7 +645,7 @@ export function mapSvg(
             ry: 16,
           }),
           site(vm.map.seed, { ...p, noun: p.noun ?? "" }),
-          placeBadges(marks, bold / big),
+          placeBadges(marks, bold / big, titles),
           p.here &&
             h(
               "g",
@@ -673,7 +680,16 @@ const boxHead = (title: string, onclose: () => void) =>
       "✕",
     ),
   );
+type KnownFacility = MapModel["places"][number]["facilities"][number];
+const facilityText = ({ name, working }: KnownFacility) =>
+  working === null
+    ? `${name}がある`
+    : `${name}が${working ? "動いている" : "止まっている"}`;
 function placeSheet(vm: FieldModel, on: Handlers) {
+  // Facilities with something to do are among the things already.
+  const idle = (
+    vm.map.places.find((p) => p.id === vm.place.id)?.facilities ?? []
+  ).filter((f) => !vm.things.some((t) => t.id === f.id));
   return h(
     "section",
     { class: "sheet", "aria-label": vm.place.name },
@@ -702,7 +718,7 @@ function placeSheet(vm: FieldModel, on: Handlers) {
           ),
         ),
       ),
-    vm.things.length > 0 &&
+    vm.things.length + idle.length > 0 &&
       h(
         "div",
         { class: "things" },
@@ -725,6 +741,14 @@ function placeSheet(vm: FieldModel, on: Handlers) {
             h("span", { class: "go" }, quick ? quick.verb : "›"),
           );
         }),
+        idle.map((f) =>
+          h(
+            "div",
+            { class: "thing still" },
+            h("span", { class: "tag" }, "施設"),
+            h("span", { class: "grow" }, facilityText(f)),
+          ),
+        ),
       ),
     !vm.place.people.length &&
       !vm.things.length &&

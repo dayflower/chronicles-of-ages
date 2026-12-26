@@ -223,21 +223,25 @@ const SYMBOLS: Record<Badge, () => (Element | Element[])[]> = {
     }),
   ],
 };
-export const badge = (kind: Badge) =>
+export const badge = (kind: Badge, title: string = BADGES[kind]) =>
   h(
     "g",
     { class: `badge ${kind}` },
-    h("title", {}, BADGES[kind]),
+    h("title", {}, title),
     h("circle", { r: 11.5 }),
     SYMBOLS[kind](),
   );
 // Badges of one place, stacked down its right side from the top.
-export const badges = (kinds: readonly Badge[], size = 1) =>
+export const badges = (
+  kinds: readonly Badge[],
+  size = 1,
+  titles: Partial<Record<Badge, string>> = {},
+) =>
   kinds.map((kind, i) =>
     h(
       "g",
       { transform: `translate(49 ${-40 + i * 25 * size}) scale(${size})` },
-      badge(kind),
+      badge(kind, titles[kind]),
     ),
   );
 // A cross on a closed road, centred on the origin.

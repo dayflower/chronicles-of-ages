@@ -507,26 +507,41 @@ function spreadOf(def: Definition, place: string): number {
       .map(([, q]) => Math.hypot((q.x - x) / 108, (q.y - y) / 74) / 2);
   return Math.max(1, Math.min(1.6, ...room));
 }
-// The facility the player knows of at a place: what to draw, and whether it runs. One that has
-// stopped goes before one that runs, and a cell, which does neither, comes last.
+// The facilities the player knows of at a place, and which one to draw. One that has stopped goes
+// before one that runs, and a cell, which does neither, comes last.
 function facilityAt(
   S: State,
   def: Definition,
   place: string,
   seen: Set<string>,
-): { facility: string | null; working: boolean | null } {
+): {
+  facility: string | null;
+  working: boolean | null;
+  facilities: { id: string; name: string; working: boolean | null }[];
+} {
   const known = ofKind(S, "facility").filter(
       (f) => seen.has(f) && placeOf(S, f) === place,
     ),
     real = known.filter((f) => !ent(S, f).cell),
-    shown = real.find((f) => !prop(S, f, "working")) ?? real[0];
-  if (!shown) return { facility: known.length ? "cell" : null, working: null };
+    shown = real.find((f) => !prop(S, f, "working")) ?? real[0],
+    facilities = known.map((f) => ({
+      id: f,
+      name: nameOf(S, f),
+      working: ent(S, f).cell ? null : Boolean(prop(S, f, "working")),
+    }));
+  if (!shown)
+    return {
+      facility: known.length ? "cell" : null,
+      working: null,
+      facilities,
+    };
   return {
     facility:
       def.frame.principles
         .flatMap((p) => p.facility)
         .find((w) => nameOf(S, shown).endsWith(`の${w}`)) ?? "",
     working: Boolean(prop(S, shown, "working")),
+    facilities,
   };
 }
 function mapView(

@@ -48,6 +48,17 @@ test("the map names the land and the known facility of every place", () => {
               placeOf(ses.S, e.id) === p.id,
           );
           assert.equal(p.facility !== null, known, p.name);
+          assert.deepEqual(
+            p.facilities.map((f) => f.name),
+            Object.values(ses.S.ents)
+              .filter(
+                (e) =>
+                  e.kind === "facility" &&
+                  ses.seen.includes(e.id) &&
+                  placeOf(ses.S, e.id) === p.id,
+              )
+              .map((e) => e.name),
+          );
           if (p.facility && p.facility !== "cell") {
             assert.ok(p.facility in FACILITIES, p.facility);
             assert.equal(typeof p.working, "boolean");
