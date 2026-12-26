@@ -404,6 +404,7 @@ export function valueReason(S: State, v: GoalLike, holderId: string | null) {
     duty: () => `${holder}が長く守ってきた持ち場だ`,
     keepsake: () => (r.who ? `${n(r.who)}から譲られた品だ` : `${holder}の宝だ`),
     treasure: () => `${holder}が片時も離さなかった品だ`,
+    lost: () => `${holder}がどこかで失くした品だ`,
     home: () => `${holder}の生まれ育った場所だ`,
     pride: () => `${holder}が誇りとしてきた役目だ`,
     grief: () => `${n(r.who)}を失った痛みが消えない`,

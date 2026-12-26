@@ -157,6 +157,15 @@ export const people = (S: State) =>
 export const isFree = (S: State, id: string) =>
   alive(S, id) && !one(S, "confinedIn", id);
 
+// Who still misses an item. With its loser dead it is an ordinary find.
+export const loserOf = (S: State, item: string) => {
+  const { loser } = asItem(S, item);
+  return loser && prop(S, item, "lost") && alive(S, loser) ? loser : null;
+};
+// Entrusted items are only carried: no card, no payment, no gift.
+export const isEntrusted = (S: State, item: string) =>
+  Boolean(prop(S, item, "entrusted") && loserOf(S, item));
+
 // Location with containment: carried items follow their owner; companions follow the leader.
 export function placeOf(S: State, id: string, depth = 0): string | null {
   const e = S.ents[id];

@@ -22,7 +22,7 @@ import type {
 import { type Builder, GenerationFailure } from "./builder.ts";
 import { obstructRemedy } from "./conflict.ts";
 import { checkEnding, endingCandidates, unmet } from "./endings.ts";
-import { addPerson } from "./structure.ts";
+import { addPerson, addValue } from "./structure.ts";
 import {
   alive,
   asFacility,
@@ -609,6 +609,39 @@ export function addGrowth(b: Builder) {
     fundTraders(b, folk);
   }
   asPerson(S, hero).capsBase = [];
+}
+
+// One loose find may be missed by somebody, so that picking it up is a choice between use and trust.
+// Keys, tools and parts are left out: they can be needed to reach an ending.
+// Runs after creatures have taken their loot, which must not include what somebody misses.
+export function loseItem(b: Builder) {
+  const S = b.S,
+    r = b.rng("lost"),
+    hero = b.def.hero,
+    near = reachableFrom(S, siteOfPlace(S, hero)),
+    folk = ofKind(S, "person").filter(
+      (p) => p !== hero && isFree(S, p) && near.includes(siteOfPlace(S, p)),
+    );
+  const loose = (role: ItemRole) =>
+    ofKind(S, "item").filter(
+      (i) => asItem(S, i).role === role && one(S, "at", i),
+    );
+  const pairs = (role: ItemRole) =>
+    loose(role).flatMap((i) => {
+      const losers = folk.filter((p) => siteOfPlace(S, p) !== one(S, "at", i));
+      return losers.length ? [{ i, losers }] : [];
+    });
+  const gear = pairs("gear"),
+    pool = gear.length ? gear : pairs("goods");
+  if (!pool.length) return;
+  const { i, losers } = r.pick(pool),
+    p = r.pick(losers),
+    e = asItem(S, i);
+  e.loser = p;
+  e.props.lost = true;
+  addValue(b, p, "relic", ["rel", "ownedBy", i, p], 20, [{ type: "lost" }], {
+    about: i,
+  });
 }
 
 // Where money exists somebody must be able to pay for goods, or it could only ever be spent.

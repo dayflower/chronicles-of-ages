@@ -43,6 +43,7 @@ import {
   chooseHero,
   deepen,
   ensureEndings,
+  loseItem,
   placeKnowledge,
 } from "./solution.ts";
 import { buildFunctions, buildPeople, buildPlaces } from "./structure.ts";
@@ -91,6 +92,7 @@ export function buildCandidate(
   addGrowth(b);
   placeKnowledge(b);
   addCreatures(b);
+  loseItem(b);
   calmStart(b);
   discovery(b);
   assignIdentity(b);

@@ -19,7 +19,9 @@ import {
   findPath,
   from,
   has,
+  isEntrusted,
   isFree,
+  loserOf,
   ofKind,
   one,
   placeOf,
@@ -133,6 +135,11 @@ export function askingPrice(
     gain: g,
   };
 }
+// What the hero may freely part with.
+const ownItems = (S: State, hero: string) =>
+  to(S, "ownedBy", hero)
+    .map((r) => r.from)
+    .filter((i) => !isEntrusted(S, i));
 // The cheapest thing the hero could hand over that this person accepts.
 export function cheapestOffer(
   S: State,
@@ -144,14 +151,12 @@ export function cheapestOffer(
   if (price <= 2) return { free: true, ops: [], text: "" };
   const coin = def.frame.coin,
     purse = prop(S, hero, "coin") ?? 0;
-  const items = to(S, "ownedBy", hero)
-    .map((r) => r.from)
-    .filter(
-      (i) =>
-        ["goods", "gear", "relic", "tool", "spoil"].includes(
-          asItem(S, i).role,
-        ) && !asPerson(S, hero).values.some((v) => v.about === i),
-    );
+  const items = ownItems(S, hero).filter(
+    (i) =>
+      ["goods", "gear", "relic", "tool", "spoil"].includes(asItem(S, i).role) &&
+      !asPerson(S, hero).values.some((v) => v.about === i) &&
+      loserOf(S, i) !== who, // nobody pays for what is theirs
+  );
   const options = items
     .map((i) => ({ i, worth: itemWorth(S, i, who) }))
     .filter((x) => x.worth >= price)
@@ -731,20 +736,11 @@ export function situations(
       add(
         i,
         "matter",
-        `置かれた${n(i)}`,
-        `${n(i)}が、持ち主のないまま残されている。`,
-        [
-          {
-            kind: "pick",
-            target: i,
-            ops: [link("ownedBy", i, hero)],
-            means: { type: "direct" },
-            label: `${n(i)}を拾う`,
-            effects: [],
-            notes: [],
-            gains: i,
-          },
-        ],
+        loserOf(S, i) ? `誰かの落とした${n(i)}` : `置かれた${n(i)}`,
+        loserOf(S, i)
+          ? `${n(i)}が落ちている。${lostBy(S, i, seen)}。`
+          : `${n(i)}が、持ち主のないまま残されている。`,
+        findActions(S, hero, i, seen),
         15,
       );
   for (const i of to(S, "ownedBy", hero).map((r) => r.from))
@@ -767,6 +763,69 @@ export function situations(
       personEvents(ctx, ses, q, add);
   events.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1));
   return events;
+}
+
+const lostBy = (S: State, i: string, seen: Set<string>) => {
+  const p = loserOf(S, i);
+  return p && seen.has(p)
+    ? `${nameOf(S, p)}の持ち物だという印がある`
+    : "持ち主の印があるが、まだ知らない誰かのものだ";
+};
+// Something that is missed is either carried back or kept, and which one is settled on the spot.
+function findActions(
+  S: State,
+  hero: string,
+  i: string,
+  seen: Set<string>,
+): ActionDraft[] {
+  const p = loserOf(S, i),
+    name = nameOf(S, i),
+    draft = {
+      kind: "pick" as const,
+      target: i,
+      means: { type: "direct" as const },
+      effects: [],
+    };
+  if (!p)
+    return [
+      {
+        ...draft,
+        ops: [link("ownedBy", i, hero)],
+        label: `${name}を拾う`,
+        notes: [],
+        gains: i,
+      },
+    ];
+  const who = seen.has(p) ? nameOf(S, p) : "持ち主",
+    pick = (key: "entrusted" | "taken"): Op[] => [
+      link("ownedBy", i, hero),
+      { op: "set", id: i, key: "entrusted", value: key === "entrusted" },
+      { op: "set", id: i, key: "taken", value: key === "taken" },
+    ];
+  return [
+    {
+      ...draft,
+      ops: pick("entrusted"),
+      label: `${name}を預かって届ける`,
+      notes: [
+        `${who}に返せば、大きな信頼を得る`,
+        ent(S, i).battle
+          ? "返すまで山札に入らず、取引にも使えない"
+          : "返すまで取引にも贈り物にも使えない",
+      ],
+    },
+    {
+      ...draft,
+      ops: pick("taken"),
+      label: `${name}を自分のものにする`,
+      notes: [
+        "すぐに使える",
+        `持ったまま${who}の前で何かをすれば、気づかれて信頼を失う`,
+        "後で返しても、信頼はわずかしか増えない",
+      ],
+      gains: i,
+    },
+  ];
 }
 
 // The same situations gathered by whom or what they concern, most pressing first.
@@ -1124,7 +1183,9 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
           trade.push({ ...a, gains: i });
   let sales = 0;
   for (const i of to(S, "ownedBy", hero).map((r) => r.from)) {
+    if (isEntrusted(S, i) && loserOf(S, i) !== q) continue;
     const g = gain(S, def, q, [link("ownedBy", i, q)]) ?? 0;
+    const kept = Boolean(prop(S, i, "taken")) && loserOf(S, i) === q;
     if (g > 5)
       trade.push({
         kind: "give",
@@ -1133,13 +1194,18 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
         delta: { kind: "give", target: i, person: q },
         ops: [
           link("ownedBy", i, q),
-          { op: "feel", from: q, to: hero, delta: 25 },
+          ...(kept
+            ? []
+            : [{ op: "feel", from: q, to: hero, delta: 25 } satisfies Op]),
         ],
         means: { type: "direct" },
         label: `${name}に${n(i)}を返す`,
         short: "返す",
-        effects: [`${name}の信頼を得る`],
-        notes: ent(S, i).battle ? ["対応するカードを失う"] : [],
+        effects: [kept ? `${name}の信頼が少し増す` : `${name}の信頼を得る`],
+        notes:
+          ent(S, i).battle && !isEntrusted(S, i)
+            ? ["対応するカードを失う"]
+            : [],
       });
     else if (
       def.frame.coin &&
@@ -1175,9 +1241,7 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
     }
   }
   if (free && !goods.length && trade.length === sales) {
-    const i = to(S, "ownedBy", hero)
-      .map((r) => r.from)
-      .find((x) => asItem(S, x).role === "goods");
+    const i = ownItems(S, hero).find((x) => asItem(S, x).role === "goods");
     if (i)
       trade.push({
         kind: "give",

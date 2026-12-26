@@ -71,6 +71,10 @@ export interface Props {
   hidden?: boolean;
   danger?: number;
   happened?: boolean;
+  lost?: boolean; // an item somebody misses, see Item.loser
+  entrusted?: boolean; // carried by the hero only to be returned
+  taken?: boolean; // kept by the hero although somebody misses it
+  noticed?: boolean; // the loser knows that the hero kept it
 }
 export type PropKey = keyof Props;
 type WithProps<K extends PropKey> = Props & Required<Pick<Props, K>>;
@@ -102,6 +106,7 @@ export type ReasonType =
   | "duty"
   | "keepsake"
   | "treasure"
+  | "lost"
   | "home"
   | "pride"
   | "grief"
@@ -261,6 +266,7 @@ export interface Item extends EntityBase {
   noun: string;
   lean?: Lean;
   giver?: string | null;
+  loser?: string; // who lost it, while props.lost holds
 }
 export type Succession = "kin" | "contract" | "skill" | "trust";
 export interface Office extends EntityBase {
@@ -438,6 +444,7 @@ export type ChangeKind =
   | "service"
   | "lesson"
   | "tell"
+  | "notice"
   | "drive"
   | "soothe"
   | "feed"

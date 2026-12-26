@@ -9,6 +9,7 @@ import {
   ent,
   feels,
   from,
+  isEntrusted,
   isFree,
   ofKind,
   one,
@@ -118,7 +119,10 @@ export function encounterActions(
     const food = to(S, "ownedBy", hero)
       .map((x) => x.from)
       .find(
-        (i) => asItem(S, i).role === "goods" && ent(S, i).tags.includes("life"),
+        (i) =>
+          asItem(S, i).role === "goods" &&
+          ent(S, i).tags.includes("life") &&
+          !isEntrusted(S, i),
       );
     if (e.kind === "creature" && e.temper === "hungry")
       out.push(

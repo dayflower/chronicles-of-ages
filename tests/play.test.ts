@@ -6,14 +6,19 @@ import { canonical } from "../src/core/rng.ts";
 import {
   applyOp,
   asFacility,
+  asItem,
   asPerson,
+  feels,
   isFree,
+  loserOf,
   ofKind,
+  one,
   siteOfPlace,
   to,
 } from "../src/core/state.ts";
 import { editProperty, inspect } from "../src/debug/inspect.ts";
 import { parseSave, SaveError, toSave } from "../src/persistence/storage.ts";
+import { cheapestOffer } from "../src/simulation/actions.ts";
 import { project } from "../src/simulation/project.ts";
 import {
   manualOffer,
@@ -49,7 +54,7 @@ test("long random walks keep every invariant", () => {
         for (const c of res.changes)
           if (
             c.actor !== d.hero &&
-            !["part", "thanks", "give"].includes(c.kind)
+            !["part", "thanks", "give", "notice"].includes(c.kind)
           ) {
             const q = `${c.intervention}|${c.actor}`;
             acts[q] = (acts[q] ?? 0) + 1;
@@ -57,6 +62,172 @@ test("long random walks keep every invariant", () => {
           }
       });
   }
+});
+// The hero stands next to the lost item, and its loser is somewhere else.
+function besideLost(w: number, role?: string) {
+  const d = world(w),
+    s = start(d, 1),
+    S = s.S,
+    i = present(
+      ofKind(S, "item").find(
+        (x) => loserOf(S, x) && (!role || asItem(S, x).role === role),
+      ),
+    ),
+    p = present(loserOf(S, i));
+  s.pending = null;
+  standAt(s, d, present(one(S, "at", i)));
+  return { d, s, i, p };
+}
+const standAt = (s: Session, d: Definition, place: string) =>
+  applyOp(s.S, { op: "move", type: "at", from: d.hero, to: place }, []);
+const lostWorld = (role: string) =>
+  present(
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].find((w) => {
+      const S = world(w).initial;
+      return ofKind(S, "item").some(
+        (i) => loserOf(S, i) && asItem(S, i).role === role,
+      );
+    }),
+  );
+const pickUp = (d: Definition, s: Session, i: string, n: number) => {
+  const e = present(situations(s, d).find((x) => x.target === i));
+  return must(
+    d,
+    must(d, s, { type: "act", target: i, action: e.actions[n].id }),
+    {
+      type: "close",
+    },
+  );
+};
+const meet = (d: Definition, s: Session, p: string) => {
+  standAt(s, d, siteOfPlace(s.S, p));
+  return present(
+    situations(s, d, true)
+      .filter((x) => x.target === p)
+      .flatMap((x) => x.actions)
+      .find((a) => a.kind === "give" && loserOf(s.S, a.target as string) === p),
+  );
+};
+
+test("at most one find is missed by somebody, and never a means to an ending", () => {
+  for (const w of [0, 1, 2, 3, 4, 5]) {
+    const d = world(w),
+      S = d.initial,
+      lost = ofKind(S, "item").filter((i) => loserOf(S, i));
+    assert.ok(lost.length <= 1);
+    for (const i of lost) {
+      assert.ok(["gear", "goods"].includes(asItem(S, i).role));
+      assert.notEqual(loserOf(S, i), d.hero);
+      assert.notEqual(siteOfPlace(S, present(loserOf(S, i))), one(S, "at", i));
+    }
+  }
+});
+test("a missed find offers two ways with their price; an ordinary one is simply picked up", () => {
+  const { d, s, i, p } = besideLost(lostWorld("gear"));
+  s.seen = s.seen.filter((x) => x !== p);
+  const e = present(situations(s, d).find((x) => x.target === i));
+  assert.equal(e.actions.length, 2);
+  for (const a of e.actions) assert.ok(a.notes.length);
+  s.pending = { type: "event", target: i };
+  const name = asPerson(s.S, p).name;
+  assert.ok(
+    !JSON.stringify(project(s, d)).includes(name),
+    "a stranger stays unnamed",
+  );
+  s.seen.push(p);
+  assert.ok(JSON.stringify(project(s, d)).includes(name));
+  s.S.ents[p].props.alive = false;
+  const plain = present(situations(s, d).find((x) => x.target === i));
+  assert.equal(plain.actions.length, 1);
+});
+test("an entrusted item is no card and no payment, and brings trust when returned", () => {
+  const { d, s: s0, i, p } = besideLost(lostWorld("gear"));
+  let s = pickUp(d, s0, i, 0);
+  assert.equal(one(s.S, "ownedBy", i), d.hero);
+  assert.ok(!s.deck.some((c) => c.defId === `cd:it:${i}`));
+  const v = project(s, d),
+    item = v.mode === "field" ? v.items.find((x) => x.id === i) : null;
+  assert.equal(item?.tradable, false);
+  assert.equal(item?.battle, false);
+  assert.ok(
+    !manualOffer(
+      s,
+      d,
+      { consent: p, tradable: true, price: 0 },
+      { coin: 0, items: [i] },
+    ).ok,
+  );
+  const free = structuredClone(s);
+  free.S.ents[p].props.alive = false;
+  syncDeck(free, d);
+  assert.ok(
+    free.deck.some((c) => c.defId === `cd:it:${i}`),
+    "with its loser dead it can be used",
+  );
+  const before = feels(s.S, p, d.hero),
+    back = meet(d, s, p);
+  s = must(d, s, { type: "open", target: p });
+  s = must(d, s, { type: "act", action: back.id });
+  assert.equal(one(s.S, "ownedBy", i), p);
+  assert.equal(loserOf(s.S, i), null);
+  assert.equal(feels(s.S, p, d.hero) - before, 37);
+});
+test("an item kept for oneself works at once, is noticed only once and earns little when returned", () => {
+  const { d, s: s0, i, p } = besideLost(lostWorld("gear"));
+  let s = pickUp(d, s0, i, 1);
+  assert.ok(s.deck.some((c) => c.defId === `cd:it:${i}`));
+  const back = meet(d, s, p);
+  s.S.ents[d.hero].props.coin = 0;
+  assert.ok(
+    !JSON.stringify(cheapestOffer(s.S, d, p, 5).ops).includes(`"${i}"`),
+    "no payment to its loser",
+  );
+  assert.ok(
+    !manualOffer(
+      s,
+      d,
+      { consent: p, tradable: true, price: 0 },
+      { coin: 0, items: [i] },
+    ).ok,
+  );
+  // Returned before anything else happens: only the wish itself counts.
+  const quick = must(d, must(d, s, { type: "open", target: p }), {
+    type: "act",
+    action: back.id,
+  });
+  assert.equal(feels(quick.S, p, d.hero) - feels(s.S, p, d.hero), 12);
+  const notices = (x: Session) =>
+    x.history.filter((c) => c.kind === "notice").length;
+  s = must(d, s, { type: "open", target: p });
+  assert.equal(notices(s), 0, "looking alone changes nothing");
+  s = must(d, s, { type: "close" });
+  // Any deed in front of the loser reveals it; a planted coarse find serves as one.
+  for (const [n, id] of ["it98", "it99"].entries()) {
+    const place = siteOfPlace(s.S, p);
+    applyOp(
+      s.S,
+      {
+        op: "create",
+        entity: {
+          id,
+          kind: "item",
+          role: "goods",
+          name: "小石",
+          noun: "小石",
+          tags: [],
+          worth: 1,
+          props: {},
+        },
+      },
+      [],
+    );
+    applyOp(s.S, { op: "link", type: "at", from: id, to: place }, []);
+    const was = feels(s.S, p, d.hero);
+    s = pickUp(d, s, id, 0);
+    assert.equal(notices(s), 1);
+    assert.equal(feels(s.S, p, d.hero) - was, n ? 0 : -20);
+  }
+  assert.ok(parseSave(JSON.stringify(toSave(d, s))));
 });
 test("the story opens on an event that states the reason to move", () => {
   for (const w of [2, 4]) {

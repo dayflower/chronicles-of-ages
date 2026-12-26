@@ -13,6 +13,8 @@ import {
   feels,
   from,
   has,
+  isEntrusted,
+  loserOf,
   ofKind,
   one,
   otherEnd,
@@ -247,7 +249,7 @@ function fieldModel(ses: Session, def: Definition, events: Subject[]) {
       level: c.numericUpgrades,
       origin: cardOrigin(S, def, def.cards[c.defId]),
     })),
-    items: to(S, "ownedBy", hero).map((r) => itemView(S, def, r.from)),
+    items: to(S, "ownedBy", hero).map((r) => itemView(S, def, r.from, seen)),
     people: peopleViews(ses, def, scope),
     departed,
     bonds: [
@@ -685,8 +687,11 @@ function cardOrigin(S: State, def: Definition, c: Card) {
     ? `この地の${p.word}の技。${p.staff}たちが受け継いできた。`
     : "身を守るために覚えた術。";
 }
-function itemView(S: State, def: Definition, i: string) {
-  const e = asItem(S, i);
+function itemView(S: State, def: Definition, i: string, seen: Set<string>) {
+  const e = asItem(S, i),
+    loser = loserOf(S, i),
+    entrusted = isEntrusted(S, i),
+    whose = loser && (seen.has(loser) ? nameOf(S, loser) : "まだ知らない誰か");
   const why = {
     core: `${nameOf(S, e.of)}に欠かせない部品。`,
     key: `${nameOf(S, e.of)}を開けるためのもの。`,
@@ -701,11 +706,17 @@ function itemView(S: State, def: Definition, i: string) {
   return {
     id: i,
     name: e.name,
-    battle: Boolean(e.battle),
-    text: why,
+    battle: Boolean(e.battle) && !entrusted,
+    text: entrusted
+      ? `預かり物。${whose}へ返すまで、使うことも手放すこともできない。`
+      : whose
+        ? `${why}${whose}の落とし物。`
+        : why,
     uses: (e.caps ?? []).map((c) => capText(S, def, c)),
     worth: e.worth,
-    tradable: ["goods", "gear", "relic", "tool", "spoil"].includes(e.role),
+    tradable:
+      !entrusted &&
+      ["goods", "gear", "relic", "tool", "spoil"].includes(e.role),
   };
 }
 function endingViews(

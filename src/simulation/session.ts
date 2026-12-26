@@ -15,7 +15,9 @@ import {
   cloneState,
   ent,
   feels,
+  isEntrusted,
   isFree,
+  loserOf,
   ofKind,
   one,
   otherEnd,
@@ -189,7 +191,7 @@ export function syncDeck(ses: Session, def: Definition) {
   const wanted = [
     ...to(S, "ownedBy", hero)
       .map((r) => r.from)
-      .filter((i) => ent(S, i).battle)
+      .filter((i) => ent(S, i).battle && !isEntrusted(S, i))
       .map((i) => `cd:it:${i}`),
     ...to(S, "accompanies", hero).map((r) => `cd:pe:${r.from}`),
   ].filter((c) => def.cards[c]);
@@ -277,6 +279,13 @@ function commitChange(
     folk.filter((p) => alive(S, p)).map((p) => [p, utility(S, p) - before[p]]),
   );
   const feelLog: Diff[] = [];
+  // Back with its loser by whatever way, an item is no longer missed.
+  for (const i of ofKind(S, "item")) {
+    const p = loserOf(S, i);
+    if (p && one(S, "ownedBy", i) === p)
+      for (const key of ["lost", "entrusted", "taken"] as const)
+        applyOp(S, { op: "set", id: i, key, value: false }, feelLog);
+  }
   // Only people who can tell who did it change their mind about them.
   for (const p of folk)
     if (
@@ -404,7 +413,11 @@ function thanks(ses: Session, def: Definition, res: Committed) {
   if (!p) return;
   const gift = to(S, "ownedBy", p)
     .map((r) => r.from)
-    .find((i) => ["goods", "gear"].includes(asItem(S, i).role));
+    .find(
+      (i) =>
+        ["goods", "gear"].includes(asItem(S, i).role) &&
+        !asPerson(S, p).values.some((v) => v.about === i),
+    );
   const coin = Math.min(prop(S, p, "coin") ?? 0, 15);
   if (gift)
     ses.queue.push({
@@ -505,8 +518,36 @@ function execute(
     if (Math.abs(res.shift[p]) >= 1 && !state.queue.includes(p))
       state.queue.push(p);
 }
+// Whoever sees the hero act with something they lost thinks less of them, once for each item.
+function noticeKept(ses: Session, def: Definition) {
+  const S = ses.S,
+    hero = def.hero;
+  for (const i of to(S, "ownedBy", hero).map((r) => r.from)) {
+    const p = loserOf(S, i);
+    if (
+      !p ||
+      !isFree(S, p) ||
+      !prop(S, i, "taken") ||
+      prop(S, i, "noticed") ||
+      placeOf(S, p) !== placeOf(S, hero)
+    )
+      continue;
+    const res = commitChange(ses, def, {
+      actor: p,
+      kind: "notice",
+      target: i,
+      ops: [
+        { op: "set", id: i, key: "noticed", value: true },
+        { op: "feel", from: p, to: hero, delta: -20 },
+      ],
+      causedBy: ses.last.slice(0, 1),
+    });
+    if (res.ok) ses.last.push(res.change.id);
+  }
+}
 function finishIntervention(ses: Session, def: Definition) {
   const S = ses.S;
+  noticeKept(ses, def);
   // Companions keep their own judgement and may walk away.
   for (const r of to(S, "accompanies", def.hero))
     if (feels(S, r.from, def.hero) <= -10) {
@@ -1046,6 +1087,10 @@ export function manualOffer(
   const items = [...new Set(offer.items ?? [])];
   if (items.some((i) => one(S, "ownedBy", i) !== hero))
     return { ok: false, why: "持っていない品がある" };
+  if (items.some((i) => isEntrusted(S, i)))
+    return { ok: false, why: "預かっている品は差し出せない" };
+  if (items.some((i) => loserOf(S, i) === who))
+    return { ok: false, why: "相手が失くした品では、取引にならない" };
   const total = coins + items.reduce((n, i) => n + itemWorth(S, i, who), 0);
   if (total < (action.price ?? 0))
     return {

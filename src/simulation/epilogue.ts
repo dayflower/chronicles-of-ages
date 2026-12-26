@@ -154,6 +154,13 @@ export function historyText(ses: Session, def: Definition, c: Change) {
     t = `${n(def.hero)}が${n(c.target)}を思いとどまらせた`;
   else if (c.kind === "service" || c.kind === "lesson")
     t = `${n(def.hero)}が${c.label}`;
+  else if (c.kind === "notice")
+    t = `${n(c.actor)}が、失くした${n(c.target)}を${n(def.hero)}が持っていることに気づいた`;
+  else if (
+    c.kind === "pick" &&
+    c.diff.some((d) => d.key === `${c.target}.entrusted` && d.after)
+  )
+    t = `${n(def.hero)}が、持ち主に届けようと${n(c.target)}を預かった`;
   else if (c.kind === "tell") t = `${n(def.hero)}が、知り得たことを伝えた`;
   else if (c.kind === "drive") t = `${n(def.hero)}が${n(c.target)}を退けた`;
   else if (c.kind === "soothe" || c.kind === "feed")
