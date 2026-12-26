@@ -1247,7 +1247,16 @@ function tradeForm(vm: FieldModel, a: ActionModel, on: Handlers) {
         });
       },
     },
-    h("p", { class: "small" }, `${a.who}に差し出すものを選ぶ`),
+    h(
+      "p",
+      { class: "small" },
+      `${a.who}に差し出すものを選ぶ。合わせて${a.price}の値打ちが要る`,
+    ),
+    h(
+      "p",
+      { class: "small dim" },
+      "品の値打ちは目安。相手によっては、もっと高く買ってくれる",
+    ),
     vm.hero.coin &&
       h(
         "label",
@@ -1269,7 +1278,7 @@ function tradeForm(vm: FieldModel, a: ActionModel, on: Handlers) {
           "label",
           { class: "check" },
           h("input", { type: "checkbox", name: "item", value: i.id }),
-          i.name,
+          `${i.name}（値打ち ${i.worth}）`,
         ),
       ),
     h("button", {}, "この条件で持ちかける"),

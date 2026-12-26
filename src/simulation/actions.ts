@@ -393,7 +393,9 @@ export function bindMeans(ctx: Context, d: Doable): ActionDraft[] {
         ops: [...o.ops, ...d.ops],
         consent: h.who,
         price,
-        ...(o.unaffordable ? { disabled: `${n}は${o.text}を求めている` } : {}),
+        ...(o.unaffordable
+          ? { disabled: `${n}は${o.text}を求めている`, unaffordable: true }
+          : {}),
         tradable: !o.free,
         ...termsOf(o, favour),
       },
@@ -424,7 +426,7 @@ export function bindMeans(ctx: Context, d: Doable): ActionDraft[] {
           tradable: true,
           ...termsOf(o, `${n}に納得してもらい、${label}`),
           ...(o.unaffordable
-            ? { disabled: `${n}は${o.text}を求めている` }
+            ? { disabled: `${n}は${o.text}を求めている`, unaffordable: true }
             : {}),
         },
       );
@@ -1074,7 +1076,11 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
               `${name}に${n(site)}まで出向いてもらい、`,
             ),
             ...(guards.length
-              ? { disabled: `現地で${n(guards[0].p)}が立ちはだかる` }
+              ? {
+                  disabled: `現地で${n(guards[0].p)}が立ちはだかる`,
+                  unaffordable: false,
+                  tradable: false, // no payment gets past them
+                }
               : {}),
           });
     }

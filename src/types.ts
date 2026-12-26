@@ -892,6 +892,7 @@ export interface ActionDraft {
   price?: number;
   tradable?: boolean;
   disabled?: string;
+  unaffordable?: boolean; // disabled only for want of a single payment; a combined offer may still do
   hidden?: boolean;
   evades?: string;
   battle?: string;

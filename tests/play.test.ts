@@ -357,6 +357,40 @@ test("manual offers use the same acceptance rule", () => {
   s.S.ents[d.hero].props.coin = 60;
   assert.equal(manualOffer(s, d, a, { coin: 40, items: [] }).ok, true);
 });
+test("coin and goods together buy what neither could alone", () => {
+  let tried = 0;
+  for (const w of [1, 2, 3, 4, 5, 6]) {
+    const d = world(w);
+    walk(d, start(d, 1), 120, `offer${w}`, (ses) => {
+      if (ses.battle || (ses.pending && ses.pending.type !== "event")) return;
+      const coin = ses.S.ents[d.hero].props.coin ?? 0,
+        items = to(ses.S, "ownedBy", d.hero).map((r) => r.from);
+      for (const { target, actions } of situations(ses, d))
+        for (const a of actions) {
+          if (!a.unaffordable) continue;
+          const opened: Session = {
+              ...ses,
+              pending: { type: "event", target },
+            },
+            act: Command = { type: "act", action: a.id };
+          assert.ok(reduce(d, opened, act).error, "no deal without an offer");
+          assert.ok(
+            reduce(d, opened, { ...act, offer: { coin: 0, items: [] } }).error,
+          );
+          const offer = { coin, items };
+          if (!manualOffer(ses, d, a, offer).ok) continue;
+          const r = reduce(d, opened, { ...act, offer });
+          assert.ok(!r.error, r.error ?? "");
+          assert.equal(
+            r.session.S.ents[present(a.consent)].props.coin,
+            (ses.S.ents[present(a.consent)].props.coin ?? 0) + coin,
+          );
+          tried++;
+        }
+    });
+  }
+  assert.ok(tried > 0, "the walks reach such a deal");
+});
 test("a friend hones one card as a favour, then always asks a rising price", () => {
   const d = world(3);
   let s = start(d, 1);

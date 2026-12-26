@@ -812,7 +812,7 @@ export function reduce(
       if (!target) return fail("選べる相手が開かれていない");
       const subject = subjects(ses, def).find((s) => s.id === target),
         a = subject && choices(subject).find((x) => x.id === cmd.action);
-      if (!a || a.disabled)
+      if (!a || (a.disabled && !(cmd.offer && a.unaffordable)))
         return fail(a?.disabled ?? "その選択肢は、もう成り立たない");
       let action = a;
       if (cmd.offer) {

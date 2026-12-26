@@ -763,6 +763,7 @@ function actionView(ses: Session, def: Definition, a: Action) {
     battle: Boolean(a.battle),
     means: a.means?.type ?? null,
     tradable: Boolean(a.tradable),
+    price: a.tradable ? (a.price ?? 0) : null,
     terms: a.terms ?? null,
     who: a.consent ? nameOf(S, a.consent) : null,
     card: card ? cardView(def, S, def.cards[card]) : null,
