@@ -227,6 +227,9 @@ function send(cmd: Command) {
   ses = r.session;
   ui.trade = null;
   if (cmd.type === "move") ui.sheet = true;
+  // The music of the battle withdraws during the last blow, and the cue of its outcome is gone before other music starts.
+  if (ses.battle?.outcome) playMusic(def, sceneOf(ses));
+  else if (before.battle?.outcome) hushCues();
   playCues(cuesOf(def, before, ses, cmd, r.changes.length > 0));
   if (
     SAVE_AFTER.includes(cmd.type) ||

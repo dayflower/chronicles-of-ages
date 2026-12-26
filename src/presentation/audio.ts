@@ -47,9 +47,11 @@ export class CuePlayer {
       data[i] = i % 6 ? data[i - 1] : r.next() * 2 - 1;
   }
 
-  // Lets go of the output. The player cannot be used afterwards.
+  // Fades out at once, along with whatever is still to come. The player cannot be used afterwards.
   end() {
-    this.out.disconnect();
+    const now = this.ctx.currentTime;
+    this.out.gain.setValueAtTime(1, now);
+    this.out.gain.linearRampToValueAtTime(0, now + 0.08);
   }
 
   play(name: CueName, at: number, weight?: number) {
