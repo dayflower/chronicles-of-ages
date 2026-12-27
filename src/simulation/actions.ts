@@ -23,6 +23,8 @@ import {
   has,
   isEntrusted,
   isFree,
+  isLost,
+  isMissing,
   loserOf,
   ofKind,
   one,
@@ -39,9 +41,13 @@ import {
   calm,
   capHolders,
   foodFor,
+  readyToReturn,
   stepsToward,
+  waitingFor,
 } from "../core/writers.ts";
+import { outOfTouch } from "../generation/endings.ts";
 import {
+  absenceText,
   destination,
   eventNoun,
   goalText,
@@ -49,6 +55,7 @@ import {
   nameOf,
   phrase,
   plightText,
+  sentence,
 } from "../language/describe.ts";
 import type {
   Action,
@@ -314,7 +321,7 @@ function forecast(S: State, def: Definition, ops: Op[], seen: Set<string>) {
         if (d.k !== "prop") continue;
         if (d.key === "left" && d.after)
           warnings.push(...lostVengeance(S, def.hero, d.id, seen));
-        if (!seen.has(d.id)) continue;
+        if (!seen.has(d.id) || isLost(S, d.id)) continue;
         const n = nameOf(S, d.id),
           after = prop(S, d.id, d.key);
         if (after !== d.after) continue;
@@ -656,6 +663,9 @@ export function situations(
           "feed",
           "soothe",
           "recall",
+          "fetch",
+          "entrust",
+          "assure",
         ].includes(d.kind)
       )
         m.set(canonical(d.ops), d);
@@ -823,7 +833,7 @@ export function situations(
         55,
       );
   for (const q of ofKind(S, "person"))
-    if (q !== hero && alive(S, q) && placeOf(S, q) === here)
+    if (q !== hero && alive(S, q) && placeOf(S, q) === here && !isLost(S, q))
       personEvents(ctx, ses, q, add);
   events.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1));
   return events;
@@ -969,7 +979,12 @@ export function subjects(ses: Session, def: Definition): Subject[] {
   };
   for (const e of events) at(e.target).situations.push(e);
   for (const p of ofKind(S, "person"))
-    if (p !== def.hero && alive(S, p) && placeOf(S, p) === here)
+    if (
+      p !== def.hero &&
+      alive(S, p) &&
+      placeOf(S, p) === here &&
+      !isLost(S, p)
+    )
       at(p).help = events
         .filter((e) => ent(S, e.target).kind !== "person")
         .flatMap((e) => e.actions)
@@ -1047,6 +1062,8 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
     n = (id: string | null | undefined) => nameOf(S, id),
     name = n(q);
   const free = isFree(S, q),
+    // Whoever the hero shelters keeps out of sight, but not from the hero.
+    open = free || (Boolean(e.props.sheltered) && !one(S, "confinedIn", q)),
     mate = has(S, "accompanies", q, hero),
     like = feels(S, q, hero);
   const cell = one(S, "confinedIn", q);
@@ -1073,6 +1090,16 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
         : `${name}は体を損ない、思うように動けずにいる。`,
       matters,
       50,
+    );
+
+  if (isMissing(S, q) && !e.props.sheltered)
+    add(
+      q,
+      "search",
+      `見つかった${name}`,
+      absentText(S, def, q),
+      searchActions(ctx, q),
+      70,
     );
 
   // Whoever set a beast loose can call it back, once the hero knows who that was.
@@ -1261,7 +1288,7 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
           : { disabled: `${name}はまだ、旅を共にするほど心を許していない` }),
       });
   }
-  if (free) talk.push(...backing(ctx, ses, q));
+  if (free) talk.push(...backing(ctx, ses, q), ...assurances(S, q));
   if (mate)
     talk.push({
       kind: "part",
@@ -1357,7 +1384,7 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
     .map((r) => r.from)
     .sort((a, b) => urgency(b) - urgency(a) || (a < b ? -1 : 1));
   for (const i of cap1(goods, 3))
-    if (free)
+    if (open)
       for (const a of bindMeans(ctx, {
         kind: "receive",
         target: i,
@@ -1468,7 +1495,7 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
       12,
     );
   const grow: ActionDraft[] = [];
-  if (free && e.teaches) {
+  if (open && e.teaches) {
     const cardId = e.teaches.principle
       ? `cd:sk:${e.teaches.principle}`
       : `cd:art:${e.teaches.art}`;
@@ -1483,7 +1510,7 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
         }),
       );
   }
-  if (free) grow.push(...services(S, def, q, q, ses));
+  if (open) grow.push(...services(S, def, q, q, ses));
   for (const f of ofKind(S, "facility"))
     if (
       free &&
@@ -1566,6 +1593,150 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
       hard,
       20,
     );
+}
+function absentText(S: State, def: Definition, m: string) {
+  const { absence, props, home } = asPerson(S, m),
+    name = nameOf(S, m),
+    back = nameOf(S, home);
+  const mind = {
+    stranded: `「${back}へ帰りたい。だが、道が閉ざされていた」`,
+    fled: readyToReturn(S, m)
+      ? "「もう、恐れることはないのだな」"
+      : "「戻れば、また同じ目に遭う。放っておいてくれ」",
+    hiding: readyToReturn(S, m)
+      ? "「思いは果たされた。もう隠れている理由もない」"
+      : "「まだ帰れない。やり残したことがある」",
+  }[absence?.why ?? "stranded"];
+  return `${sentence(`${name}は、${absenceText(S, def, m)}`)}${mind}${props.word ? `${name}からの便りは、もう預かっている。` : ""}`;
+}
+// Who learns what from each choice is told beforehand, and strangers go unnamed.
+function fates(ctx: Context, m: string, kind: "fetch" | "entrust" | "shelter") {
+  const { S, def, seen } = ctx;
+  return [
+    ...new Set(
+      waitingFor(S, m).flatMap((p) => {
+        if (p === def.hero)
+          return prop(S, m, "met") ? [] : ["捜し出すという自分の願いは叶う"];
+        const who = seen.has(p) ? nameOf(S, p) : "帰りを待つ誰か";
+        return {
+          fetch: `${who}の願いも叶い、信頼を得る`,
+          entrust: `${who}の願いは、無事を伝えに行くまで叶わない`,
+          shelter: `${who}の願いは、二度と叶わない`,
+        }[kind];
+      }),
+    ),
+  ];
+}
+// Three ways to end a search. Until the hero brings the person home or hides them for good, the choice stays open.
+function searchActions(ctx: Context, m: string): ActionDraft[] {
+  const { S, def, here } = ctx,
+    hero = def.hero,
+    name = nameOf(S, m),
+    { home, props, absence } = asPerson(S, m),
+    ready = readyToReturn(S, m),
+    way = findPath(S, here, home),
+    met: Op = { op: "set", id: m, key: "met", value: true };
+  const back = phrase(S, def, { kind: "fetch", target: m });
+  const fetch = (
+    means: Means,
+    label: string,
+    delta: number,
+    notes: string[] = [],
+  ): ActionDraft => ({
+    kind: "fetch",
+    target: m,
+    delta: { kind: "fetch", target: m },
+    ops: [
+      met,
+      link("at", m, home),
+      { op: "set", id: m, key: "missing", value: false },
+      ...(delta ? [{ op: "feel", from: m, to: hero, delta } as Op] : []),
+      ...waitingFor(S, m)
+        .filter((p) => p !== hero)
+        .map((p): Op => ({ op: "feel", from: p, to: hero, delta: 20 })),
+    ],
+    means,
+    label,
+    effects: [`${name}が${nameOf(S, home)}へ帰る`],
+    notes: [...notes, ...fates(ctx, m, "fetch")],
+    ...(way && !way.blocked.length
+      ? {}
+      : { disabled: `${nameOf(S, home)}へ帰る道が断たれている` }),
+  });
+  const out: ActionDraft[] = [];
+  if (ready) out.push(fetch({ type: "direct" }, back, 10));
+  else {
+    if (feels(S, m, hero) >= 40)
+      out.push(
+        fetch({ type: "consent", with: m }, `自分を信じるよう頼み、${back}`, 0),
+      );
+    if (heroCap(S, def, "debate"))
+      out.push(
+        fetch(
+          { type: "debate", with: m, via: "art:debate" },
+          `理を説き、${back}`,
+          0,
+        ),
+      );
+    out.push(
+      fetch(
+        { type: "force", with: m },
+        `嫌がるのを押し切って、${back}`,
+        Math.min(-35, -20 - feels(S, m, hero)),
+        [`${name}は帰ることを望んでおらず、深く恨まれる`],
+      ),
+    );
+  }
+  if (!props.word)
+    out.push({
+      kind: "entrust",
+      target: m,
+      delta: { kind: "entrust", target: m },
+      ops: [met, { op: "set", id: m, key: "word", value: true }],
+      means: { type: "direct" },
+      label: phrase(S, def, { kind: "entrust", target: m }),
+      effects: [`${name}はここに残る`],
+      notes: fates(ctx, m, "entrust"),
+    });
+  // Somebody who only lacks a road home has no use for a hiding place.
+  if (absence?.why !== "stranded")
+    out.push({
+      kind: "shelter",
+      target: m,
+      delta: { kind: "shelter", target: m },
+      ops: [
+        met,
+        { op: "set", id: m, key: "sheltered", value: true },
+        { op: "feel", from: m, to: hero, delta: 40 },
+      ],
+      means: { type: "direct" },
+      label: `誰にも明かさないと約束し、${phrase(S, def, { kind: "shelter", target: m })}`,
+      effects: [`${name}の深い信頼を得る`],
+      notes: ["取り返しはつかない", ...fates(ctx, m, "shelter")],
+    });
+  return out;
+}
+// Handing over the word that a missing person is safe.
+function assurances(S: State, q: string): ActionDraft[] {
+  return asPerson(S, q)
+    .values.filter(
+      (v) =>
+        v.kind === "reunion" &&
+        isMissing(S, v.about) &&
+        prop(S, v.about, "word") &&
+        !prop(S, v.about, "sheltered"),
+    )
+    .map((v) => ({
+      kind: "assure",
+      target: v.about,
+      person: q,
+      delta: { kind: "assure", target: v.about, person: q },
+      ops: [{ op: "set", id: v.about, key: "missing", value: false }],
+      means: { type: "direct" },
+      label: `${nameOf(S, v.about)}の無事を${nameOf(S, q)}に知らせる`,
+      effects: [`${nameOf(S, q)}の願いが叶う`],
+      notes: [],
+    }));
 }
 // Who the known endings would put in an office.
 const heirsTo = (endings: Session["endings"], office: string) =>
@@ -1712,7 +1883,9 @@ function remoteJobs(S: State, seen: Set<string>) {
         case "creature":
           return lairOf(S, id) ? [eq(id, "alive", false)] : [];
         case "person":
-          return alive(S, id) ? [eq(id, "ailing", false)] : [];
+          return alive(S, id) && !isMissing(S, id)
+            ? [eq(id, "ailing", false)]
+            : [];
         default:
           return [];
       }
@@ -1810,7 +1983,8 @@ function talkText(S: State, def: Definition, q: string, like: number) {
     .filter(
       (v) =>
         !evaluate(S, v.desired) &&
-        !["secret", "grudge", "claim"].includes(v.kind),
+        !["secret", "grudge", "claim"].includes(v.kind) &&
+        !outOfTouch(S, v),
     )
     .sort((a, b) => b.importance - a.importance)[0];
   const mood =

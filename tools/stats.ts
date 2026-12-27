@@ -55,6 +55,7 @@ function measure(w: number) {
     }
   const main = d.endings.find((e) => e.type === "own") as Ending,
     goal = main.goals[0],
+    hero = S.ents[d.hero] as Person,
     folk = ents.filter(
       (e): e is Person => e.kind === "person" && e.props.alive,
     );
@@ -77,6 +78,11 @@ function measure(w: number) {
     beasts: ents.flatMap((e) =>
       e.kind === "creature" && e.plight ? [e.plight] : [],
     ),
+    // People missing when the story begins, by what keeps them away.
+    absences: ents.flatMap((e) =>
+      e.kind === "person" && e.absence ? [e.absence.why] : [],
+    ),
+    searches: hero.values.some((v) => v.kind === "reunion"),
     confined: Object.values(S.rels).filter((r) => r.type === "confinedIn")
       .length,
     ms,
@@ -155,6 +161,9 @@ export function summarize(list: Row[]) {
     beastWorlds: ok.filter((r) => r.beasts.length).length,
     infestedWorlds: ok.filter((r) => r.infested).length,
     vengeanceWorlds: ok.filter((r) => r.avengers).length,
+    missingWorlds: ok.filter((r) => r.absences.length).length,
+    searchingHeroes: ok.filter((r) => r.searches).length,
+    absences: tally(ok.flatMap((r) => r.absences)),
     beastPlights: tally(ok.flatMap((r) => r.beasts)),
     restoringShare: mean(ok.map((r) => Number(r.restoring))),
     mainGoals: tally(ok.map((r) => r.main)),

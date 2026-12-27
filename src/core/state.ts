@@ -157,8 +157,23 @@ export const alive = (S: State, id: string) =>
   Boolean(S.ents[id] && !S.ents[id].gone && S.ents[id].props.alive);
 export const people = (S: State) =>
   ofKind(S, "person").filter((id) => S.ents[id].props.alive);
+// At large and among others: neither locked up nor missing.
 export const isFree = (S: State, id: string) =>
-  alive(S, id) && !one(S, "confinedIn", id);
+  alive(S, id) && !one(S, "confinedIn", id) && !isMissing(S, id);
+
+export const isMissing = (S: State, id: string) =>
+  Boolean(S.ents[id]?.props.missing);
+// Missing, and the hero has not learned where. Nothing shown may tell where such a person is or how they fare.
+export const isLost = (S: State, id: string) => {
+  if (!isMissing(S, id)) return false;
+  const info = whereaboutsOf(S, id);
+  return !(info && (prop(S, info, "discovered") || prop(S, info, "public")));
+};
+// Whether telling the place of something would give away where a lost person is.
+export function isVeiled(S: State, id: string): boolean {
+  const keeper = one(S, "ownedBy", id) ?? one(S, "heldBy", id) ?? id;
+  return isLost(S, keeper);
+}
 
 // Who still misses an item. With its loser dead it is an ordinary find.
 export const loserOf = (S: State, item: string) => {

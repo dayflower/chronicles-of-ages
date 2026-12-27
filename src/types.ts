@@ -77,6 +77,10 @@ export interface Props {
   noticed?: boolean; // the loser knows that the hero kept it
   left?: boolean; // a beast that went away for good without being slain
   beset?: boolean; // something in force blocks it; derived, see settle()
+  missing?: boolean; // a person whom nobody can tell to be safe, see Absence
+  met?: boolean; // the hero has found this missing person and come to terms with them
+  word?: boolean; // the hero carries word from them to those who wait
+  sheltered?: boolean; // the hero promised never to tell where they are
 }
 export type PropKey = keyof Props;
 type WithProps<K extends PropKey> = Props & Required<Pick<Props, K>>;
@@ -128,7 +132,11 @@ export type ReasonType =
   | "unserved"
   | "slain"
   | "displaced"
-  | "famine";
+  | "famine"
+  | "vanished"
+  | "fled"
+  | "stranded"
+  | "hiding";
 export interface Reason {
   type: ReasonType;
   who?: string | null;
@@ -166,7 +174,8 @@ export type ValueKind =
   | "seat" // take an office one has never held
   | "prize" // obtain an item one has never owned
   | "founding" // bring a facility that has never run into operation
-  | "avenge"; // see the beast dead that killed somebody close
+  | "avenge" // see the beast dead that killed somebody close
+  | "reunion"; // find somebody who has gone missing
 export interface Value {
   id: string;
   kind: ValueKind;
@@ -255,8 +264,19 @@ export interface Person extends EntityBase {
   props: WithProps<"alive" | "ailing" | "coin">;
   arts: string[]; // only the hero has any
   suspects?: { who: string; info: string }; // wrongly blamed for what the info explains
+  absence?: Absence; // only of somebody who was missing when the story began
   resigned?: string[];
   capsBase?: Cap[]; // unused, kept because version 1 worlds contain it
+}
+// Why somebody went missing: from whom they flee, what road is closed, or what they are after in secret.
+export type AbsenceKind = "fled" | "stranded" | "hiding";
+export interface Absence {
+  why: AbsenceKind;
+  event: string; // the past change behind it
+  hideout: string;
+  foe?: string; // fled
+  wish?: string; // the value of their own that keeps them away until it is fulfilled
+  route?: string; // stranded
 }
 export interface Faction extends EntityBase {
   kind: "faction";
@@ -478,6 +498,11 @@ export type ChangeKind =
   | "infest"
   | "loose"
   | "recall"
+  | "vanish"
+  | "fetch" // bring a missing person home
+  | "entrust" // take word from them
+  | "assure" // deliver that word
+  | "shelter"
   | "finalize";
 // What the language layer needs to know about any change, past, proposed or done.
 export interface ChangeDescription {
@@ -1034,7 +1059,7 @@ export interface SessionEnding
   title?: string;
 }
 export interface Impossibility {
-  why: "dead" | "gone" | "exposed" | "left";
+  why: "dead" | "gone" | "exposed" | "left" | "sheltered";
   id: string;
 }
 export interface EndingNews {

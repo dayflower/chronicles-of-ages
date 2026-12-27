@@ -10,10 +10,11 @@ import {
   feels,
   findPath,
   isFree,
+  isMissing,
   one,
   placeOf,
 } from "../core/state.ts";
-import { capHolders, stepsToward } from "../core/writers.ts";
+import { capHolders, readyToReturn, stepsToward } from "../core/writers.ts";
 import type { ChangeKind, Delta, Op, Reaction, State } from "../types.ts";
 
 export const SEVERE: ChangeKind[] = [
@@ -83,6 +84,7 @@ const hostile = (S: State, p: string, { target: q }: Delta) =>
   feels(S, p, q) <= -50 &&
   q !== p &&
   alive(S, q) &&
+  !isMissing(S, q) &&
   !ent(S, q).protagonist
     ? p
     : null;
@@ -90,7 +92,8 @@ function able(S: State, p: string, d: Delta) {
   const e = asPerson(S, p);
   switch (d.kind) {
     case "go":
-      return d.target === p ? p : null;
+      // Home is where somebody who went into hiding does not want to be yet.
+      return d.target === p && readyToReturn(S, p) ? p : null;
     case "staff":
       return d.target === p ? p : null;
     case "give":

@@ -31,14 +31,17 @@ import {
   asFacility,
   asInfo,
   asItem,
+  asPerson,
   asRoute,
   asSource,
   besetBy,
   controllerPerson,
   ent,
+  feels,
   findPath,
   from,
   isEntrusted,
+  isMissing,
   ofKind,
   one,
   placeOf,
@@ -165,12 +168,19 @@ export const allotments = (S: State, source: string, facility: string) => {
     ),
   );
 };
+// Nothing can be settled with somebody who is still missing.
+const safe = (S: State, p: string): Expr[] =>
+  isMissing(S, p) ? [eq(p, "missing", false)] : [];
 // Nobody can deal over belongings with somebody who is locked up.
 const ownerFree = (S: State, item: string): Expr[] => {
   const owner = one(S, "ownedBy", item);
-  return owner && one(S, "confinedIn", owner)
-    ? [["not", ["rel", "confinedIn", owner, "*"]]]
-    : [];
+  if (!owner) return [];
+  return [
+    ...(one(S, "confinedIn", owner)
+      ? [["not", ["rel", "confinedIn", owner, "*"]] satisfies Expr]
+      : []),
+    ...safe(S, owner),
+  ];
 };
 const isStaffable = (S: State, p: string) =>
   alive(S, p) && !ent(S, p).protagonist;
@@ -190,7 +200,70 @@ export function foodFor(S: State, hero: string | undefined) {
     )
     .sort((a, b) => rank(a) - rank(b))[0];
 }
-// Nobody can seek out a beast without knowing where it hides.
+// What has to be cleared before a road is open.
+const opened = (S: State, routes: string[]) =>
+  routes.flatMap((r) =>
+    routeBlockers(S, r).map((b) =>
+      b.why === "broken" || b.why === "sealed"
+        ? eq(r, b.why, false)
+        : cleared(S, b.id),
+    ),
+  );
+// Ways to come to terms with a missing person: take word from them, or bring them home.
+// Sheltering them is left out, since it only ever settles what the other two settle as well.
+export function comeToTerms(S: State, id: string): Delta[] {
+  const { home, props } = asPerson(S, id);
+  if (!props.missing || props.sheltered) return [];
+  const way = findPath(S, placeOf(S, id), home);
+  return [
+    delta(
+      S,
+      "entrust",
+      null,
+      id,
+      [setOp(id, "met", true), setOp(id, "word", true)],
+      tracked(S, id),
+    ),
+    ...(way
+      ? [
+          delta(
+            S,
+            "fetch",
+            null,
+            id,
+            [
+              setOp(id, "met", true),
+              { op: "move", type: "at", from: id, to: home },
+              setOp(id, "missing", false),
+            ],
+            [...tracked(S, id), ...opened(S, way.blocked)],
+          ),
+        ]
+      : []),
+  ];
+}
+// Whether what kept a missing person away is over, so that they would go home of their own accord.
+export function readyToReturn(S: State, m: string) {
+  const { absence, values } = asPerson(S, m);
+  if (!absence || absence.why === "stranded") return true;
+  const { foe, wish } = absence,
+    v = values.find((x) => x.id === wish);
+  return Boolean(
+    (v && evaluate(S, v.desired)) ||
+      (foe &&
+        (!alive(S, foe) ||
+          one(S, "confinedIn", foe) ||
+          feels(S, foe, m) >= 20)),
+  );
+}
+// Those who would be glad to hear of a missing person.
+export const waitingFor = (S: State, id: string) =>
+  ofKind(S, "person").filter(
+    (p) =>
+      alive(S, p) &&
+      asPerson(S, p).values.some((v) => v.kind === "reunion" && v.about === id),
+  );
+// Nobody can seek out a beast or a missing person without knowing where they hide.
 const tracked = (S: State, id: string): Expr[] => {
   const info = whereaboutsOf(S, id);
   return info ? [["known", info]] : [];
@@ -293,7 +366,14 @@ export function writers(S: State, e: Expr): Writer[] {
       ];
     if (key === "ailing" && !want)
       return [
-        delta(S, "heal", "heal", id, [setOp(id, "treated", true)]),
+        delta(
+          S,
+          "heal",
+          "heal",
+          id,
+          [setOp(id, "treated", true)],
+          isMissing(S, id) ? tracked(S, id) : [],
+        ),
         ...(life ? [{ expand: eq(life, "working", true) }] : []),
       ];
     if (key === "alive" && !want && ent(S, id).kind === "creature")
@@ -303,6 +383,29 @@ export function writers(S: State, e: Expr): Writer[] {
       return [{ expand: and(...besetBy(S, id).map((x) => cleared(S, x))) }];
     if (key === "alive" && !want)
       return [delta(S, "slay", "force", id, [setOp(id, key, false)])];
+    if (key === "met" && want) return comeToTerms(S, id);
+    if (key === "word" && want)
+      return comeToTerms(S, id).filter((w) => w.kind === "entrust");
+    if (key === "missing" && !want) {
+      if (prop(S, id, "sheltered")) return [];
+      const friend = waitingFor(S, id).find((p) => !ent(S, p).protagonist);
+      return [
+        ...(friend
+          ? [
+              delta(
+                S,
+                "assure",
+                null,
+                id,
+                [setOp(id, "missing", false)],
+                [eq(id, "word", true)],
+                { person: friend, site: placeOf(S, friend) },
+              ),
+            ]
+          : []),
+        ...comeToTerms(S, id).filter((w) => w.kind === "fetch"),
+      ];
+    }
     if (key === "public" && want)
       return [
         delta(
@@ -319,7 +422,9 @@ export function writers(S: State, e: Expr): Writer[] {
   }
   if (a[0] === "known" && !neg) {
     const id = a[1];
-    const knowers = to(S, "knows", id).filter((r) => alive(S, r.from)),
+    const knowers = to(S, "knows", id).filter(
+        (r) => alive(S, r.from) && !isMissing(S, r.from),
+      ),
       willing = knowers.filter((r) => asInfo(S, id).disgraces !== r.from);
     const near = [
       ...(willing.length ? willing : knowers) // nobody volunteers their own disgrace
@@ -359,7 +464,12 @@ export function writers(S: State, e: Expr): Writer[] {
             null,
             p,
             [{ op: "feel", from: p, to: q, delta: 60 }],
-            suspects?.who === q ? [["known", suspects.info]] : [],
+            [
+              ...(suspects?.who === q
+                ? [["known", suspects.info] satisfies Expr]
+                : []),
+              ...safe(S, p),
+            ],
             { person: q },
           ),
         ]
@@ -369,19 +479,12 @@ export function writers(S: State, e: Expr): Writer[] {
     const who = a[1] as string;
     const cell = one(S, "confinedIn", who);
     if (cell) return [{ expand: eq(cell, "sealed", false) }];
+    if (isMissing(S, who)) return [{ expand: eq(who, "missing", false) }];
     const path = findPath(S, placeOf(S, who), a[2]);
     const out: Writer[] = [];
     if (path?.blocked.length) {
       out.push({
-        expand: and(
-          ...path.blocked.flatMap((r) =>
-            routeBlockers(S, r).map((b) =>
-              b.why === "broken" || b.why === "sealed"
-                ? eq(r, b.why, false)
-                : cleared(S, b.id),
-            ),
-          ),
-        ),
+        expand: and(...opened(S, path.blocked)),
       });
     }
     for (const r of ofKind(S, "route"))

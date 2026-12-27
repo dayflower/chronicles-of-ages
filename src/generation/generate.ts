@@ -15,6 +15,7 @@ import {
   ofKind,
   one,
   placeOf,
+  whereaboutsOf,
 } from "../core/state.ts";
 import { siteOf } from "../core/writers.ts";
 import { endingText } from "../language/describe.ts";
@@ -30,6 +31,7 @@ import type {
   GenerationResult,
   PlanStep,
 } from "../types.ts";
+import { missingPeople, settleMissing, vanish } from "./absences.ts";
 import { eventBeasts } from "./beasts.ts";
 import { Builder, GenerationFailure } from "./builder.ts";
 import { buildProblems } from "./conflict.ts";
@@ -96,8 +98,10 @@ export function buildCandidate(
   buildProblems(b);
   buildWishes(b);
   wishForVengeance(b);
+  vanish(b);
   chooseHero(b);
   settleBeasts(b);
+  settleMissing(b);
   placeWitnesses(b);
   addBypass(b);
   ensureEndings(b);
@@ -161,7 +165,17 @@ function openingPlace(b: Builder) {
         (id) => S.ents[id] && one(S, "ownedBy", id) !== hero && id !== hero,
       )
       .map((id) => siteOf(S, id));
-  const lairs = eventBeasts(S).map((c) => siteOf(S, c));
+  // Neither where something hides nor where it left its traces: finding out would take no journey.
+  const lairs = [
+    ...eventBeasts(S).map((c) => siteOf(S, c)),
+    ...missingPeople(S).flatMap((m) => [
+      siteOf(S, m),
+      siteOf(S, whereaboutsOf(S, m) as string),
+      ...(asPerson(S, hero).values.some((v) => v.kind === "reunion")
+        ? witnesses(S, whereaboutsOf(S, m) as string).map((p) => siteOf(S, p))
+        : []),
+    ]),
+  ];
   const local = (p: string) =>
     b.def.endings.some((e) =>
       e.plans.some((plan) => plan.flatMap(siteOfStep).every((x) => x === p)),
@@ -213,6 +227,12 @@ function openingPlace(b: Builder) {
   for (const c of eventBeasts(S))
     if (!solve(S, b.def, eq(c, "left", true), newBudget()).ok)
       throw new GenerationFailure("recheck", "a beast can only be fought");
+  for (const m of missingPeople(S))
+    if (!solve(S, b.def, eq(m, "met", true), newBudget()).ok)
+      throw new GenerationFailure(
+        "recheck",
+        "a missing person is out of reach",
+      );
 }
 function subtitle(b: Builder) {
   // only publicly visible trouble may appear in the subtitle

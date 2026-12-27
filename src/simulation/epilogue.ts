@@ -8,6 +8,9 @@ import {
   asPerson,
   ent,
   feels,
+  isFree,
+  isLost,
+  isMissing,
   ofKind,
   one,
   placeOf,
@@ -15,6 +18,7 @@ import {
   to,
   whereaboutsOf,
 } from "../core/state.ts";
+import { waitingFor } from "../core/writers.ts";
 import {
   changeText,
   destination,
@@ -60,8 +64,29 @@ export function epilogue(ses: Session, def: Definition) {
           ...who,
           text: `${name}は、この出来事の中で命を落とした。${n(hero)}はその名を忘れなかった。`,
         };
+      if (isLost(S, p))
+        return {
+          ...who,
+          text: sentence(`${name}の行方は、最後まで分からなかった`),
+        };
       const lines: string[] = [];
-      if (one(S, "confinedIn", p))
+      const { met, word, sheltered } = asPerson(S, p).props,
+        waits = missedBy(ses, p, hero).map(n).join("と");
+      if (sheltered)
+        lines.push(
+          `${name}は、${n(placeOf(S, p))}で静かに暮らした。その居場所を知るのは${n(hero)}だけだった`,
+          ...(waits ? [`${waits}は、帰らぬ${n(p)}を待ち続けた`] : []),
+        );
+      else if (isMissing(S, p))
+        lines.push(
+          word
+            ? `${name}の無事を知るのは、${n(hero)}だけだった`
+            : `${name}は${n(placeOf(S, p))}にとどまり、帰ることはなかった`,
+          ...(waits
+            ? [`${waits}のもとに、${n(p)}の便りが届くことはなかった`]
+            : []),
+        );
+      else if (one(S, "confinedIn", p))
         lines.push(
           `${name}は、${n(one(S, "confinedIn", p))}に捕らわれたままその後を過ごした`,
         );
@@ -69,6 +94,12 @@ export function epilogue(ses: Session, def: Definition) {
         lines.push(`${name}は、その後も${n(hero)}の旅に付き合った`);
       else if (one(S, "staffs", p))
         lines.push(`${name}は、${n(one(S, "staffs", p))}の持ち場を守り続けた`);
+      else if (met && word && placeOf(S, p) !== asPerson(S, p).home)
+        lines.push(
+          `${name}は帰らなかったが、その無事は待つ人のもとへ届いていた`,
+        );
+      else if (met)
+        lines.push(`${name}は、${n(placeOf(S, p))}に帰り、再び人々と暮らした`);
       else lines.push(`${name}は、${n(placeOf(S, p))}で日々を送った`);
       const got = asPerson(S, p)
         .values.filter(
@@ -78,13 +109,24 @@ export function epilogue(ses: Session, def: Definition) {
             ses.history.some((h) =>
               h.diff.some(
                 (d) =>
-                  d.key.startsWith(`${v.about}.`) ||
+                  (d.key.startsWith(`${v.about}.`) &&
+                    // Finding somebody is not healing them.
+                    (v.kind === "reunion" ||
+                      !/\.(missing|met|word|sheltered)$/.test(d.key))) ||
                   d.key.includes(`:${v.about}>`),
               ),
             ),
         )
         .sort((a, b) => b.importance - a.importance)[0];
-      if (got)
+      if (
+        ses.history.some(
+          (h) => h.kind === "fetch" && h.target === p && h.means === "force",
+        )
+      )
+        lines.push("無理に連れ戻された日のことを、長く忘れなかった");
+      if (got?.kind === "reunion")
+        lines.push(`${n(got.about)}の無事を知り、もう胸を痛めることはなかった`);
+      else if (got)
         lines.push(
           `${goalText(S, def, got, got.kind === "home" ? p : null)}という願いは叶っていた`,
         );
@@ -144,6 +186,11 @@ export function epilogue(ses: Session, def: Definition) {
     chronicle: chronicle(ses, def),
   };
 }
+// Those the hero has met who never learned what became of a missing person.
+const missedBy = (ses: Session, m: string, hero: string) =>
+  waitingFor(ses.S, m).filter(
+    (p) => p !== hero && ses.seen.includes(p) && isFree(ses.S, p),
+  );
 // What became of the beasts whose lair the hero has found at a place.
 function beastLines(ses: Session, place: string) {
   const S = ses.S;

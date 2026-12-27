@@ -24,6 +24,7 @@ import {
   feels,
   from,
   isFree,
+  isMissing,
   OpError,
   ofKind,
   one,
@@ -100,7 +101,7 @@ function onDeath(S: State, id: string, log: Diff[]) {
   }
   const heir = from(S, "kin", id)
     .map((r) => r.to)
-    .find((p) => alive(S, p) && placeOf(S, p) === here);
+    .find((p) => alive(S, p) && placeOf(S, p) === here && !isMissing(S, p));
   for (const r of to(S, "ownedBy", id)) {
     if (heir)
       applyOp(S, { op: "move", type: "ownedBy", from: r.from, to: heir }, log);

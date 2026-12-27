@@ -44,6 +44,7 @@ import {
   from,
   has,
   isFree,
+  isMissing,
   ofKind,
   one,
   otherEnd,
@@ -319,7 +320,11 @@ export function recordPast(
 const lovedOf = (S: State, c: string, except: string[] = []) =>
   from(S, "feels", c)
     .filter(
-      (x) => (x.value ?? 0) >= 45 && alive(S, x.to) && !except.includes(x.to),
+      (x) =>
+        (x.value ?? 0) >= 45 &&
+        alive(S, x.to) &&
+        !isMissing(S, x.to) &&
+        !except.includes(x.to),
     )
     .sort((a, z) => (z.value ?? 0) - (a.value ?? 0))[0]?.to ?? null;
 
@@ -868,7 +873,10 @@ export function obstructRemedy(
     const witness =
       s.kind === "learn"
         ? to(S, "knows", s.target).find(
-            (y) => alive(S, y.from) && asInfo(S, s.target).disgraces !== y.from,
+            (y) =>
+              alive(S, y.from) &&
+              !isMissing(S, y.from) &&
+              asInfo(S, s.target).disgraces !== y.from,
           )?.from
         : null;
     const site = witness

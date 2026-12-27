@@ -11,6 +11,8 @@ import {
   asRoute,
   asSource,
   feels,
+  isLost,
+  isMissing,
   one,
   placeOf,
   prowls,
@@ -91,6 +93,10 @@ const VERB = {
   recall: V("引き取る", 5),
   soothe: V("なだめる", 1),
   feed: V("与える", 1),
+  escort: V("連れ帰る", 5),
+  keep: V("預かる", 5),
+  tell: V("知らせる", 1),
+  shelter: V("かくまう", 5),
 };
 export const destination = (d: { ops?: Op[] }) => {
   const o = d.ops?.[0];
@@ -146,6 +152,20 @@ export function frameOf(S: State, def: Definition, d: ChangeDescription) {
       return { obj: `${n(d.target)}を`, verb: VERB.soothe };
     case "feed":
       return { obj: `${n(d.target)}に食べ物を`, verb: VERB.feed };
+    case "fetch":
+      return {
+        obj: `${n(d.target)}を故郷の${n(asPerson(S, d.target).home)}へ`,
+        verb: VERB.escort,
+      };
+    case "entrust":
+      return { obj: `${n(d.target)}から無事の便りを`, verb: VERB.keep };
+    case "assure":
+      return {
+        obj: `${n(d.target)}の無事を${n(d.person)}に`,
+        verb: VERB.tell,
+      };
+    case "shelter":
+      return { obj: `${n(d.target)}を`, verb: VERB.shelter };
     case "slay":
       if (T.kind === "creature")
         return { obj: `${n(d.target)}を`, verb: VERB.hunt };
@@ -225,6 +245,7 @@ export function changeText(
   { actorKnown = true, focus = false } = {},
 ) {
   if (h.kind === "sicken") return `${nameOf(S, h.target)}が病に倒れた`;
+  if (h.kind === "vanish") return `${nameOf(S, h.target)}が姿を消した`;
   if (h.kind === "surge")
     return `${nameOf(S, h.target)}が${h.route ? `${nameOf(S, h.route)}に` : ""}広がった`;
   if (h.kind === "infest" && !h.actor)
@@ -239,6 +260,8 @@ export function changeText(
   const passive = f.obj.replace(/を$/, "が");
   return `何者かの手で${passive}${f.verb("passive")}`;
 }
+const eventOf = (def: Definition, id: string | undefined) =>
+  def.past.find((x) => x.id === id) as PastChange;
 export function reasonText(S: State, def: Definition, h: PastChange) {
   const r = h.reason,
     n = (id: string | null | undefined) => nameOf(S, id),
@@ -278,6 +301,12 @@ export function reasonText(S: State, def: Definition, h: PastChange) {
       return `${n(r.phenomenon)}に住みかを追われてのことだった`;
     case "famine":
       return `${n(r.facility)}が止まり、食べるものを失ってのことだった`;
+    case "fled":
+      return `${eventNoun(S, eventOf(def, r.deed))}のあと、${n(r.who)}を恐れて逃げたからだった`;
+    case "stranded":
+      return `${eventNoun(S, eventOf(def, r.deed))}で、帰る道を失ったからだった`;
+    case "hiding":
+      return `${eventNoun(S, eventOf(def, r.deed))}を放っておけず、人目を避けて動いていたからだった`;
     case "debt":
       return "借りを返せずに追い詰められてのことだった";
     default:
@@ -317,6 +346,10 @@ export function goalText(
     return own
       ? say(`${n(v.reasons[0].who)}の仇を`, VERB.hunt)
       : say(`${n(holder)}に${n(v.reasons[0].who)}の仇を`, V("討たせる", 1));
+  if (k === "reunion")
+    return own
+      ? say(`${n(a)}を`, V("捜し出す", 5))
+      : say(`${n(a)}の無事を${n(holder)}に`, VERB.tell);
   if (k === "founding") return say(`${n(a)}を初めて`, V("動かす", 5));
   if (k === "relic" || (k === "claim" && T.kind === "item"))
     return say(
@@ -494,6 +527,10 @@ export function valueReason(
       S.ents[r.who as string].kind === "person"
         ? `${word ? `${holder}の${word}の` : ""}${n(r.who)}がなぜ命を落としたのか、${word ? "" : `${holder}は`}今も分かっていない`
         : `${n(r.who)}がどうして失われたのか、${holder}は今も知らない`,
+    vanished: () => {
+      const gone = eventOf(def, r.deed);
+      return `${holder}の${word ?? "親しい"}${word ? "の" : ""}${n(r.who)}は、${eventNoun(S, eventOf(def, gone.reason.deed))}のあと、ふっつりと姿を消した。どこにいるのか、周りの者は誰も知らない`;
+    },
     suspicion: () =>
       `${n(r.who)}は、${eventNoun(S, def.past.find((x) => x.id === r.deed) as PastChange)}を${holder}のせいだと思い込んでいる`,
   };
@@ -533,6 +570,7 @@ export function eventNoun(S: State, h: ChangeDescription) {
     slay: `${n}の死`,
     infest: `${nameOf(S, h.haunt)}が荒らされた件`,
     loose: `${n}が放たれた件`,
+    vanish: `${n}の失踪`,
   };
   return nouns[h.kind] ?? "出来事";
 }
@@ -558,13 +596,21 @@ export function infoText(S: State, def: Definition, id: string) {
           `${k.name}があれば、${capText(S, def, e.cap as Cap)}ことができる。${one(S, "ownedBy", k.id) ? `今は${n(one(S, "ownedBy", k.id))}が持っている` : `${n(placeOf(S, k.id))}にあるらしい`}`,
         )
       : sentence(
-          `${n(placeOf(S, k.id))}にいる${withRole(S, k.id)}は、${capText(S, def, e.cap as Cap)}ことができる`,
+          `${isLost(S, k.id) ? "行方の知れない" : `${n(placeOf(S, k.id))}にいる`}${withRole(S, k.id)}は、${capText(S, def, e.cap as Cap)}ことができる`,
         );
   }
   if (e.fact === "route") {
     const r = asRoute(S, e.route as string);
     return sentence(`${n(r.a)}から${n(r.b)}へ抜ける、${r.name}という道がある`);
   }
+  if (e.fact === "whereabouts" && S.ents[e.whom as string].kind === "person")
+    return (
+      sentence(
+        `${n(e.whom)}は、${n(asPerson(S, e.whom as string).absence?.hideout)}に${
+          isMissing(S, e.whom as string) ? "身を寄せている" : "身を寄せていた"
+        }`,
+      ) + sentence(absenceText(S, def, e.whom as string))
+    );
   if (e.fact === "whereabouts") {
     const c = asCreature(S, e.whom as string);
     if (!prowls(S, c.id))
@@ -577,6 +623,18 @@ export function infoText(S: State, def: Definition, id: string) {
   if (e.fact === "law")
     return sentence(lawText(S, def.laws.find((l) => l.id === e.law) as Law));
   return "";
+}
+// Why somebody went missing, as those who found out tell it. Whoever they fear is never named here.
+export function absenceText(S: State, def: Definition, id: string) {
+  const { absence, values } = asPerson(S, id);
+  if (!absence) return "";
+  const event = eventNoun(S, eventOf(def, absence.event)),
+    wish = values.find((v) => v.id === absence.wish);
+  if (absence.why === "stranded")
+    return `${nameOf(S, absence.route)}が通れなくなり、帰るに帰れずにいたという`;
+  if (absence.why === "fled")
+    return `${event}のあと、身の危険を感じて逃げてきたらしい`;
+  return `「${wish ? goalText(S, def, wish, null, "want") : "果たしたいことがある"}」との思いから、人目を避けて動いていたらしい`;
 }
 // What the lair of a beast tells about how it came there. A culprit is never named here.
 export function plightText(S: State, id: string) {
@@ -668,6 +726,7 @@ export function leafText(S: State, def: Definition, e: Expr): string {
       );
     return `次の状態ではない：${leafText(S, def, a)}`;
   }
+  if (e[0] === "known") return `${infoTopic(S, def, e[1])}が分かっている`;
   if (e[0] === "eq" && e[1][0] === "prop") {
     const id = e[1][1] as string,
       v = e[2][1];
@@ -686,6 +745,8 @@ export function leafText(S: State, def: Definition, e: Expr): string {
               ? `${n(id)}が討たれている`
               : `${n(id)}が${v ? "生きている" : "生きていない"}`,
           beset: `${n(id)}が${v ? "荒らされている" : "荒らされていない"}`,
+          missing: `${n(id)}の無事が${v ? "知られていない" : "知られている"}`,
+          met: `${n(id)}に会えている`,
           ailing: `${n(id)}が${v ? "病んでいる" : "健やかである"}`,
         } as Partial<Record<PropKey, string>>
       )[e[1][2]] ?? "条件が整っている"

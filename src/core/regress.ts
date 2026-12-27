@@ -12,10 +12,17 @@ import type {
   State,
   Term,
 } from "../types.ts";
-import { evaluate, flipped, normalize, parts } from "./expr.ts";
+import { eq, evaluate, flipped, normalize, parts } from "./expr.ts";
 import { type Rules, transact } from "./physics.ts";
 import { canonical } from "./rng.ts";
-import { alive, cloneState, findPath, one, placeOf } from "./state.ts";
+import {
+  alive,
+  cloneState,
+  findPath,
+  isMissing,
+  one,
+  placeOf,
+} from "./state.ts";
 import { capHolders, writers } from "./writers.ts";
 
 // depth counts state-changing operations nested along one causal chain.
@@ -150,6 +157,8 @@ export function solve(
         const pre: Expr[] = [...w.pre, ...travel(state, def.hero, w, h)];
         if (h?.who && alive(state, h.who) && one(state, "confinedIn", h.who))
           pre.push(["not", ["rel", "confinedIn", h.who, "*"]]);
+        if (h?.who && isMissing(state, h.who))
+          pre.push(eq(h.who, "missing", false));
         const goalPre: Expr = pre.length > 1 ? ["and", ...pre] : pre[0];
         const before: Branch[] = pre.length
           ? attempt(state, goalPre, trail, depth + 1)
@@ -212,13 +221,15 @@ export function impossible(S: State, e: Expr): Impossibility | null {
     const [, id, key] = e[1] as ["prop", string, PropKey];
     if (S.ents[id].gone) return { why: "gone", id };
     if (
-      ["alive", "ailing"].includes(key) &&
+      ["alive", "ailing", "missing", "met"].includes(key) &&
       S.ents[id].kind === "person" &&
       !alive(S, id)
     )
       return { why: "dead", id };
     if (key === "alive" && e[2][1] === false && S.ents[id].props.left)
       return { why: "left", id };
+    if (key === "missing" && !e[2][1] && S.ents[id].props.sheltered)
+      return { why: "sheltered", id };
   }
   const who: Term[] =
     e[0] === "rel"

@@ -16,14 +16,13 @@ import {
   asItem,
   asPerson,
   asRoute,
-  findPath,
   from,
-  has,
   isFree,
+  isMissing,
   ofKind,
   one,
-  siteOfPlace,
 } from "./support.ts";
+import { makeTrail } from "./trail.ts";
 import { causeInfo } from "./wishes.ts";
 
 // A beast that already troubles somebody is the likelier killer; otherwise one may come only for this.
@@ -124,17 +123,7 @@ function newKiller(b: Builder, r: Rng, others: string[], bereaved: string) {
 export function settleBeasts(b: Builder) {
   const S = b.S,
     r = b.rng("lairs"),
-    { hero } = b.def,
-    start = siteOfPlace(S, hero);
-  const steps = (p: string) => findPath(S, start, p)?.routes.length ?? 1,
-    within = (p: string) => {
-      const x = findPath(S, start, p);
-      return Boolean(x && !x.blocked.length);
-    };
-  const pick = (options: string[]) => {
-    const near = options.filter(within);
-    return r.weighted(near.length ? near : options, (p) => 0.2 + steps(p) ** 2);
-  };
+    { start, within, pick, tell } = makeTrail(b, r);
   for (const c of eventBeasts(S)) {
     const { cause, plight } = asCreature(S, c),
       haunt = from(S, "blocks", c)[0]?.to ?? null,
@@ -142,23 +131,6 @@ export function settleBeasts(b: Builder) {
       places = ofKind(S, "place");
     const lair = pick(places.filter((p) => p !== start && p !== spot));
     b.apply({ op: "move", type: "at", from: c, to: lair });
-    const tell = (info: string) => {
-      const folk = ofKind(S, "person").filter(
-        (p) => alive(S, p) && p !== hero && p !== cause,
-      );
-      if (!folk.length || folk.some((p) => has(S, "knows", p, info))) return;
-      const free = folk.filter(
-        (p) => isFree(S, p) && within(siteOfPlace(S, p)),
-      );
-      b.link(
-        "knows",
-        r.weighted(
-          free.length ? free : folk,
-          (p) => 0.2 + steps(siteOfPlace(S, p)) ** 2,
-        ),
-        info,
-      );
-    };
     const info = b.add(
       "info",
       {
@@ -182,13 +154,13 @@ export function settleBeasts(b: Builder) {
         spot ??
         pick(places.filter((p) => p !== lair && p !== start)),
     );
-    tell(info);
+    tell(info, [cause]);
     const h = b.def.past.find((x) => x.target === c && x.actor === cause);
     if (plight === "loosed" && h) {
       const release = causeInfo(b, h) as string;
       asInfo(S, release).beast = c;
       b.link("at", release, lair); // whoever finds the lair sees that somebody kept it
-      tell(release);
+      tell(release, [cause]);
     }
     if (plight === "hungry") provideFood(b, r, pick);
     provideHunter(b, r, c);
@@ -223,6 +195,7 @@ function provideHunter(b: Builder, r: Rng, beast: string) {
   const folk = ofKind(S, "person").filter(
     (p) =>
       alive(S, p) &&
+      !isMissing(S, p) &&
       p !== b.def.hero &&
       p !== asCreature(S, beast).cause &&
       !asPerson(S, p).values.some(

@@ -28,14 +28,22 @@ import {
   asPerson,
   ent,
   feels,
+  isLost,
+  isMissing,
+  isVeiled,
   ofKind,
   one,
   prop,
   siteOfPlace,
 } from "./support.ts";
 
+// How somebody fares whom nobody can find is unknown, so nobody can wish them well again yet.
 export const unmet = (S: State, p: string) =>
-  (S.ents[p].values ?? []).filter((v) => !evaluate(S, v.desired));
+  (S.ents[p].values ?? []).filter(
+    (v) => !evaluate(S, v.desired) && !outOfTouch(S, v),
+  );
+export const outOfTouch = (S: State, v: Value) =>
+  v.kind === "loved" && isLost(S, v.about);
 const strip = (e: Expr) => (e[0] === "and" ? normalize(e) : e);
 
 // A value together with whoever holds it.
@@ -53,6 +61,8 @@ export function endingFrom(
   const lead = parts[0].v;
   const spot =
     lead.about &&
+    lead.kind !== "reunion" &&
+    !isVeiled(S, lead.about) && // the place would give a missing person away
     ["person", "facility", "source", "route", "phenomenon", "item"].includes(
       ent(S, lead.about)?.kind,
     )
@@ -206,7 +216,11 @@ export function endingCandidates(S: State, def: Definition, hero: string) {
     // The other side's wish, together with relief for those it currently harms.
     if (motive && motive.v.kind !== "grudge") {
       const harmed = ofKind(S, "person").filter(
-        (q) => alive(S, q) && prop(S, q, "ailing") && q !== h.actor,
+        (q) =>
+          alive(S, q) &&
+          prop(S, q, "ailing") &&
+          !isMissing(S, q) &&
+          q !== h.actor,
       )[0];
       if (harmed)
         out.push(
@@ -247,7 +261,8 @@ export function endingCandidates(S: State, def: Definition, hero: string) {
 }
 export const causeOf = (S: State, def: Definition, v: Value) => {
   const { type, deed } = v.reasons[0];
-  if (["unexplained", "suspicion", "slain"].includes(type) && deed) return deed;
+  if (["unexplained", "suspicion", "slain", "vanished"].includes(type) && deed)
+    return deed;
   const hit =
     def.past.find((h) => h.valueId === v.id) ??
     def.past.find(

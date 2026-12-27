@@ -13,9 +13,10 @@ import { away, capHolders, stepsToward } from "../core/writers.ts";
 import { situations } from "../simulation/actions.ts";
 import { start } from "../simulation/session.ts";
 import type { ChangeKind, Definition, EntityKind } from "../types.ts";
+import { missingPeople } from "./absences.ts";
 import { eventBeasts } from "./beasts.ts";
 import { GenerationFailure } from "./builder.ts";
-import { ofKind, one, prowls, siteOfPlace } from "./support.ts";
+import { isLost, ofKind, one, prowls, siteOfPlace } from "./support.ts";
 
 export const MINIMUM = 0.5;
 export function validateWorld(def: Definition) {
@@ -54,6 +55,9 @@ export function validateWorld(def: Definition) {
   }
   for (const c of eventBeasts(S))
     if (!prowls(S, c)) bad("a beast is gone before the story begins");
+  for (const m of missingPeople(S))
+    if (!isLost(S, m) || siteOfPlace(S, m) === siteOfPlace(S, def.hero))
+      bad("a missing person needs no search");
   if (!def.statuses.every(statusTerminates)) bad("endless status");
   if (
     !def.deck.some((c) => {
@@ -129,6 +133,9 @@ export function scoreWorld(def: Definition) {
     feed: "beast",
     soothe: "beast",
     recall: "beast",
+    entrust: "search",
+    fetch: "search",
+    assure: "search",
     publish: "truth",
     learn: "truth",
   };

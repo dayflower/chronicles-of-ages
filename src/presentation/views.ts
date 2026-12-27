@@ -993,7 +993,7 @@ const peoplePane = (vm: FieldModel, on: Handlers) => [
             "span",
             { class: "small" },
             p.alive
-              ? `${p.feeling}${p.place ? `。最後に知った居場所は${p.place}` : ""}`
+              ? `${p.lost ? "行方が知れない。" : ""}${p.feeling}${p.place ? `。最後に知った居場所は${p.place}` : ""}`
               : "もうこの世にいない",
           ),
         ),
@@ -1286,7 +1286,11 @@ function actionRow(vm: FieldModel, ui: UiState, a: ActionModel, on: Handlers) {
             { class: "grow" },
             a.means &&
               MEANS[a.means] &&
-              h("span", { class: "tag" }, MEANS[a.means]),
+              h(
+                "span",
+                { class: "tag" },
+                a.means === "force" && !a.battle ? "無理強い" : MEANS[a.means],
+              ),
             a.terms?.act ?? a.label,
           ),
           a.terms && h("span", { class: "pay" }, a.terms.pay),

@@ -13,6 +13,7 @@ import {
   findPath,
   has,
   isFree,
+  isMissing,
   ofKind,
   siteOfPlace,
   to,
@@ -26,6 +27,7 @@ export const FORWARD: ValueKind[] = [
   "prize",
   "founding",
   "avenge",
+  "reunion",
 ];
 // Below this, the other person still holds the matter against somebody.
 export const FORGIVEN = 20;
@@ -156,6 +158,7 @@ export function placeWitnesses(b: Builder) {
     const pool = ofKind(S, "person").filter(
       (p) =>
         alive(S, p) &&
+        !isMissing(S, p) &&
         p !== hero &&
         p !== h?.actor &&
         p !== h?.victim &&
@@ -176,4 +179,6 @@ export function placeWitnesses(b: Builder) {
 export const witnesses = (S: State, info: string) =>
   to(S, "knows", info)
     .map((x) => x.from)
-    .filter((p) => alive(S, p) && asInfo(S, info).disgraces !== p);
+    .filter(
+      (p) => alive(S, p) && !isMissing(S, p) && asInfo(S, info).disgraces !== p,
+    );

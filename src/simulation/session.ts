@@ -30,6 +30,8 @@ import {
   feels,
   isEntrusted,
   isFree,
+  isLost,
+  isVeiled,
   loserOf,
   ofKind,
   one,
@@ -134,7 +136,7 @@ export function start(def: Definition, playSeed: number): Session {
       for (const x of besetBy(S, v.about)) see(ses, x);
       for (const id of inTheWay(S, v)) {
         see(ses, id);
-        const p = id && placeOf(S, id);
+        const p = id && !isVeiled(S, id) && placeOf(S, id);
         if (p) learnPlace(ses, p);
       }
     }
@@ -188,6 +190,7 @@ export function observe(ses: Session, def: Definition) {
     for (const id of ofKind(S, kind))
       if (
         placeOf(S, id) === here &&
+        !isVeiled(S, id) && // whoever hides here goes unnoticed, along with all they carry
         (kind !== "office" || one(S, "heldBy", id))
       ) {
         see(ses, id);
@@ -218,7 +221,11 @@ export function observe(ses: Session, def: Definition) {
           see(ses, id);
           const p = placeOf(S, id);
           // That a beast exists says nothing about where it hides.
-          if (p && (S.ents[id].kind !== "creature" || id === e.whom))
+          if (
+            p &&
+            !isVeiled(S, id) &&
+            (S.ents[id].kind !== "creature" || id === e.whom)
+          )
             learnPlace(ses, p);
         }
     }
@@ -324,6 +331,7 @@ function commitChange(
       alive(S, p) &&
       placeOf(S, p) === site &&
       p !== actor &&
+      !isLost(S, p) &&
       !(spec.hidden && p === spec.evades),
   );
   const shift = Object.fromEntries(
@@ -504,7 +512,9 @@ function remember(
       ? "mend"
       : ["tell", "publish"].includes(action.kind ?? "")
         ? "truth"
-        : ["reconcile", "give", "staff"].includes(action.kind ?? "")
+        : ["reconcile", "give", "staff", "fetch", "assure", "shelter"].includes(
+              action.kind ?? "",
+            )
           ? "bond"
           : null;
   const lost = res.log.some(
@@ -656,6 +666,7 @@ export function refreshEndings(
       if (
         p !== hero &&
         alive(S, p) &&
+        !isLost(S, p) &&
         feels(S, p, hero) >= 50 &&
         feels(S, hero, p) >= 0
       ) {

@@ -37,6 +37,7 @@ import {
   findPath,
   from,
   isFree,
+  isMissing,
   ofKind,
   one,
   prop,
@@ -56,7 +57,11 @@ const hops = (S: State, hero: string, p: string) =>
 export function chooseHero(b: Builder) {
   const S = b.S,
     r = b.rng("hero");
-  const guilty = new Set(b.def.past.map((h) => h.actor));
+  const guilty = new Set([
+    ...b.def.past.map((h) => h.actor),
+    // Nor whoever somebody missing is running from.
+    ...ofKind(S, "person").map((p) => asPerson(S, p).absence?.foe),
+  ]);
   const scored = ofKind(S, "person")
     .filter((p) => isFree(S, p) && !S.ents[p].historic && !guilty.has(p))
     .map((p) => {
@@ -153,6 +158,7 @@ function placeHelper(
   const suitable = ofKind(S, "person").filter(
     (p) =>
       alive(S, p) &&
+      !isMissing(S, p) &&
       p !== hero &&
       p !== need.target &&
       !b.def.past.some((h) => h.actor === p && h.target === need.target),
@@ -373,7 +379,9 @@ export function placeKnowledge(b: Builder) {
     hero = b.def.hero,
     sought = new Set(soughtBy(S, hero)); // placeWitnesses has decided who knows these
   const near = reachableFrom(S, siteOfPlace(S, hero));
-  const others = ofKind(S, "person").filter((p) => alive(S, p) && p !== hero);
+  const others = ofKind(S, "person").filter(
+    (p) => alive(S, p) && !isMissing(S, p) && p !== hero,
+  );
   const spread = (info: string, avoid: string[], preferred: string[] = []) => {
     const pool = others.filter((p) => !avoid.includes(p));
     const first = preferred.find(

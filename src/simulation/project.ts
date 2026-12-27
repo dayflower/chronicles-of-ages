@@ -16,6 +16,7 @@ import {
   from,
   has,
   isEntrusted,
+  isLost,
   loserOf,
   ofKind,
   one,
@@ -26,7 +27,9 @@ import {
   routesAt,
   siteOfPlace,
   to,
+  whereaboutsOf,
 } from "../core/state.ts";
+import { outOfTouch } from "../generation/endings.ts";
 import {
   bondOf,
   capText,
@@ -195,7 +198,9 @@ function fieldModel(ses: Session, def: Definition, events: Subject[]) {
   };
   const departed = departedViews(S, def, scope);
   const wants = H.values
-    .filter((v) => !evaluate(S, v.desired) && v.importance >= 25)
+    .filter(
+      (v) => !evaluate(S, v.desired) && v.importance >= 25 && !outOfTouch(S, v),
+    )
     .sort((a, b) => b.importance - a.importance);
   return {
     mode: ses.over ? "epilogue" : "field",
@@ -231,7 +236,13 @@ function fieldModel(ses: Session, def: Definition, events: Subject[]) {
       name: n(here),
       exits: exits(ses, here, seen),
       people: ofKind(S, "person")
-        .filter((p) => p !== hero && alive(S, p) && placeOf(S, p) === here)
+        .filter(
+          (p) =>
+            p !== hero &&
+            alive(S, p) &&
+            placeOf(S, p) === here &&
+            !isLost(S, p),
+        )
         .map((p) => ({
           id: p,
           name: n(p),
@@ -348,9 +359,15 @@ function peopleViews(ses: Session, def: Definition, scope: Scope) {
       alive: alive(S, p),
       met: ses.seen.includes(p),
       trader: asPerson(S, p).role === "trader",
-      place:
-        ses.visited.includes(placeOf(S, p) ?? "") ||
-        known(S, ofKind(S, "info").find((i) => asInfo(S, i).holder === p) ?? "")
+      lost: isLost(S, p),
+      place: isLost(S, p)
+        ? null
+        : known(S, whereaboutsOf(S, p) ?? "") ||
+            ses.visited.includes(placeOf(S, p) ?? "") ||
+            known(
+              S,
+              ofKind(S, "info").find((i) => asInfo(S, i).holder === p) ?? "",
+            )
           ? n(placeOf(S, p))
           : null,
       feeling: feelWord(feels(S, p, hero)),
@@ -835,6 +852,7 @@ const lostText = (S: State, l: Impossibility) =>
     gone: `${nameOf(S, l.id)}は失われた`,
     left: `${nameOf(S, l.id)}は去り、もう討つことはできない`,
     exposed: "すでに知れ渡ってしまった",
+    sheltered: `${nameOf(S, l.id)}の居場所は、誰にも明かさないと約束した`,
   })[l.why];
 function goalReason(S: State, def: Definition, g: Goal) {
   const h = nameOf(S, g.holder),
@@ -897,7 +915,7 @@ function personView(ses: Session, def: Definition, s: Subject) {
       s.situations.filter((e) => topics.includes(e.topic)),
     acts = (list: Situation[]) =>
       list.flatMap((e) => e.actions.map((a) => actionView(ses, def, a)));
-  const troubles = of("matter", "beast", "conflict"),
+  const troubles = of("search", "matter", "beast", "conflict"),
     goods = new Map<string, Action[]>();
   for (const a of of("trade").flatMap((e) => e.actions))
     goods.set(a.target, [...(goods.get(a.target) ?? []), a]);
@@ -953,7 +971,7 @@ function introText(ses: Session, def: Definition) {
     H = asPerson(S, hero),
     n = (id: string | null | undefined) => nameOf(S, id);
   const open = H.values
-    .filter((x) => !evaluate(S, x.desired))
+    .filter((x) => !evaluate(S, x.desired) && !outOfTouch(S, x))
     .sort((a, b) => b.importance - a.importance);
   // The story opens on the wish that the main ending is about.
   const main = ses.endings.find((e) => e.type === "own")?.goals[0].valueId;
@@ -983,9 +1001,11 @@ function introText(ses: Session, def: Definition) {
         person:
           v.kind === "peace"
             ? `${T?.name}は、もう口をきこうともしない。`
-            : one(S, "confinedIn", v.about)
-              ? `${T?.name}が捕らわれている。`
-              : `${T?.name}の体が日ごとに弱っている。`,
+            : v.kind === "reunion"
+              ? `${T?.name}の行方が、知れなくなって久しい。`
+              : one(S, "confinedIn", v.about)
+                ? `${T?.name}が捕らわれている。`
+                : `${T?.name}の体が日ごとに弱っている。`,
         item:
           v.kind === "prize"
             ? `${T?.name}は今、${whereabouts}の手にある。`
@@ -1131,7 +1151,7 @@ function outcomeLines(ses: Session, def: Definition, c: Change) {
   for (const d of c.diff) {
     const [id, key] = d.key.split("."),
       n = nameOf(S, id);
-    if (key && seen.has(id)) {
+    if (key && seen.has(id) && !isLost(S, id)) {
       if (key === "working")
         out.push(d.after ? `${n}が動き出した` : `${n}が止まった`);
       if (key === "ailing" && d.before !== null && id !== c.target)
@@ -1142,6 +1162,8 @@ function outcomeLines(ses: Session, def: Definition, c: Change) {
             ? `${n}が強まった`
             : `${n}が弱まった`,
         );
+      if (key === "sheltered" && d.after)
+        out.push(`${n}の居場所は、この先も誰にも明かされない`);
       if (key === "left") out.push(`${n}は去っていった`);
       if (key === "beset" && !d.after) out.push(`${n}が荒らされなくなった`);
       if (key === "alive" && c.kind !== "slay") out.push(`${n}が命を落とした`);
@@ -1156,6 +1178,7 @@ function outcomeLines(ses: Session, def: Definition, c: Change) {
       m &&
       m[1] === "feels" &&
       m[3] === def.hero &&
+      !isLost(S, m[2]) &&
       Math.abs(Number(d.after ?? 0) - Number(d.before ?? 0)) >= 5
     )
       out.push(
