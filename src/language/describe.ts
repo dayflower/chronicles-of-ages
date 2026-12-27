@@ -382,6 +382,22 @@ export function goalText(
     return say(`${n(v.reasons[0].who)}の無念を`, V("晴らす", 5));
   return say(`${n(a)}を`, V("守る", 5));
 }
+// Endings are told from the hero's side, so a goal that concerns the hero must not name them like a stranger.
+function heroGoalText(
+  S: State,
+  def: Definition,
+  g: Ending["goals"][number],
+  form: VerbForm,
+) {
+  const { hero } = def;
+  if (g.about === hero && ["loved", "relief"].includes(g.kind))
+    return `自分の病を${V("治す", 5)(form)}`;
+  if (g.about === hero && g.kind === "peace")
+    return `${nameOf(S, g.holder)}と${V("和解する", "s")(form)}`;
+  if (g.holder === hero && g.kind === "home")
+    return `故郷の${nameOf(S, g.about)}へ${V("帰る", 5)(form)}`;
+  return null;
+}
 export const endingText = (
   S: State,
   def: Definition,
@@ -389,9 +405,13 @@ export const endingText = (
   form: VerbForm = "dict",
 ) =>
   e.goals
-    .map((g, i) =>
-      goalText(S, def, g, g.holder, i === e.goals.length - 1 ? form : "te"),
-    )
+    .map((g, i) => {
+      const f = i === e.goals.length - 1 ? form : "te";
+      return (
+        heroGoalText(S, def, g, f) ??
+        goalText(S, def, g, g.holder === def.hero ? null : g.holder, f)
+      );
+    })
     .join("、");
 
 const GENDER_WORDS: Record<Gender, string> = {
