@@ -6,6 +6,7 @@ import {
   CUE_NAMES,
   type CueWorld,
   cuesOf,
+  DISCARD,
   design,
   kitOf,
   sceneOf,
@@ -189,6 +190,38 @@ test("a card does not hold the screen unless it ends the battle", () => {
     won.turn,
     "the cue of victory comes with the dialog",
   );
+});
+
+test("a new draw pile is shown before the cards that come from it", () => {
+  const before = battle([], {
+      rng: 1,
+      draw: ["a", "b"],
+      hand: ["c"],
+      discard: ["d", "e"],
+    }).battle,
+    hand = ["b", "d", "a"],
+    turn = sceneOf(def, before, battle([], { rng: 2, hand }).battle, endTurn);
+  assert.ok(turn.reshuffle && turn.reshuffle.at > turn.turn);
+  assert.deepEqual(turn.reshuffle.early, ["a", "b"]);
+  assert.equal(turn.reshuffle.cards, 3, "the old hand goes back as well");
+  assert.deepEqual(
+    turn.beats.flatMap((b) => b.cues.map((c) => c.name)),
+    ["discard", "deal", "shuffle", "draw"],
+  );
+  assert.ok(turn.turn >= DISCARD, "the old hand is gone before the new one");
+  const card = (more: Partial<Battle>) =>
+    sceneOf(
+      def,
+      before,
+      battle([line("hero", "use")], { hand, ...more }).battle,
+      play,
+    );
+  const drawn = card({ rng: 2 });
+  assert.ok(drawn.reshuffle && drawn.reshuffle.at < drawn.gather);
+  assert.equal(drawn.reshuffle.cards, 2);
+  assert.equal(drawn.turn, 0, "the player may go on");
+  assert.equal(card({ rng: 1 }).reshuffle, null);
+  assert.equal(card({ rng: 2, outcome: "won" }).reshuffle, null);
 });
 
 test("ending the turn stands out only when it is the natural next step", () => {

@@ -1,10 +1,18 @@
 // Acts out what a battle command did. The state is already decided; this only delays and decorates its display.
 import type { BattleEvent, BattleModel } from "../simulation/project.ts";
 import type { Side } from "../types.ts";
-import { GATHER, OPENING, type Scene } from "./cues.ts";
+import {
+  DEAL,
+  DISCARD,
+  GATHER,
+  OPENING,
+  type Reshuffle,
+  type Scene,
+  SHUFFLE,
+} from "./cues.ts";
 import { h } from "./dom.ts";
 import type { Strike } from "./strike.ts";
-import { inDanger, vitals } from "./views.ts";
+import { cardBack, inDanger, piles, vitals } from "./views.ts";
 
 type Shown = BattleModel["battle"];
 type Vitals = Record<Side, { hp: number; max: number; block: number }>;
@@ -26,7 +34,8 @@ export const calm = () =>
 
 let timers: ReturnType<typeof setTimeout>[] = [],
   release: (() => void) | null = null,
-  layer: HTMLElement | null = null;
+  layer: HTMLElement | null = null,
+  square: (() => void) | null = null; // ends a shuffle at once
 const later = (seconds: number, act: () => void) => {
   timers.push(setTimeout(act, Math.max(0, seconds) * 1000));
 };
@@ -36,6 +45,7 @@ export function stopFight() {
   timers = [];
   release?.();
   release = null;
+  square?.();
 }
 
 export function stageFight(s: Staging) {
@@ -75,6 +85,7 @@ export function stageFight(s: Staging) {
     put(app, shown);
     due();
     if (flown && box) fly(app, flown, box, aim);
+    if (scene.reshuffle) reshuffle(app, scene.reshuffle, 0, to, []);
     later(scene.gather, spread());
     act(0, Number.POSITIVE_INFINITY);
     settle(0);
@@ -91,11 +102,15 @@ export function stageFight(s: Staging) {
     // The hero's guard lasts until the next turn begins.
     shown.hero.block = 0;
     put(app, shown);
+    const mix = scene.reshuffle,
+      ids = to.hand.map((c) => c.id),
+      late = mix ? ids.filter((id) => !mix.early.includes(id)) : [];
     deal(
       app,
-      to.hand.map((c) => c.id),
+      ids.filter((id) => !late.includes(id)),
       0,
     );
+    if (mix) reshuffle(app, mix, scene.turn, to, late);
     const end = app.querySelector(".hud .end");
     if (end) move(end, [{ opacity: 0 }, {}], 0.24, "backwards");
     act(scene.turn, Number.POSITIVE_INFINITY);
@@ -125,13 +140,7 @@ export function stageFight(s: Staging) {
     // The enemy drops its guard as its turn begins.
     shown.foe.block = 0;
     put(app, shown);
-    for (const c of app.querySelectorAll(".hand .card"))
-      move(
-        c,
-        [{}, { opacity: 0, transform: "translateY(24px)" }],
-        0.25,
-        "forwards",
-      );
+    discard(app, from);
   }
   const { call, fall } = scene;
   if (call)
@@ -312,11 +321,165 @@ function deal(app: HTMLElement, ids: string[], delay: number) {
       move(
         el,
         [{ opacity: 0, transform: "translate(60px, 40px) rotate(6deg)" }, {}],
-        0.24,
+        DEAL.card,
         "backwards",
-        delay + i * 0.05,
+        delay + i * DEAL.gap,
       );
   });
+}
+
+function bump(app: HTMLElement, kind: "draw" | "discard") {
+  const pile = app.querySelector(`.pile.${kind} svg`);
+  if (pile)
+    move(pile, [{}, { transform: "scale(1.35)", offset: 0.35 }, {}], 0.26);
+}
+// What is left of the hand goes to the discard pile, from the left to the right.
+function discard(app: HTMLElement, from: Shown) {
+  const cards = [...app.querySelectorAll<HTMLElement>(".hand .card")].filter(
+      (c) => c.dataset.card,
+    ),
+    pile = app.querySelector(".pile.discard svg")?.getBoundingClientRect();
+  if (!cards.length || !pile) return;
+  const flight = 0.3,
+    gap = Math.min(0.05, (DISCARD - flight) / Math.max(1, cards.length - 1)),
+    boxes = cards.map((c) => c.getBoundingClientRect()),
+    copies: HTMLElement[] = [];
+  cards.forEach((card, i) => {
+    if (calm()) {
+      move(card, [{}, { opacity: 0 }], 0.25, "forwards");
+      return;
+    }
+    // The hand cuts off whatever leaves it, so a copy makes the way.
+    const box = boxes[i],
+      el = card.cloneNode(true) as HTMLElement,
+      x = pile.x + pile.width / 2 - box.x - box.width / 2,
+      y = pile.y + pile.height / 2 - box.y - box.height / 2;
+    el.style.width = `${box.width}px`;
+    el.style.height = `${box.height}px`;
+    place(el, box.x, box.y);
+    copies.push(el);
+    card.style.visibility = "hidden";
+    move(
+      el,
+      [
+        {},
+        {
+          opacity: 1,
+          transform: `translate(${x * 0.6}px, ${y * 0.75}px) rotate(${x < 0 ? -10 : 10}deg) scale(0.45)`,
+          offset: 0.6,
+        },
+        {
+          opacity: 0.3,
+          transform: `translate(${x}px, ${y}px) scale(0.1)`,
+        },
+      ],
+      flight,
+      "both",
+      i * gap,
+    ).finished.then(
+      () => el.remove(),
+      () => el.remove(),
+    );
+  });
+  later(flight + (cards.length - 1) * gap, () => {
+    // A page in the background does not report the end of a movement.
+    for (const el of copies) el.remove();
+    app
+      .querySelector(".hud .piles")
+      ?.replaceWith(piles(from.draw, from.discard + cards.length));
+    bump(app, "discard");
+  });
+}
+// The discard pile goes over to the draw pile. The cards in `late` come from the new pile, so they wait for it,
+// keeping their room in the hand. Nothing is blocked meanwhile: the next command ends the show.
+function reshuffle(
+  app: HTMLElement,
+  mix: Reshuffle,
+  since: number,
+  to: Shown,
+  late: string[],
+) {
+  const stack = (draw: number, discard: number) =>
+      app.querySelector(".hud .piles")?.replaceWith(piles(draw, discard)),
+    wait = (visibility: string) => {
+      for (const id of late) {
+        const el = cardNode(app, id);
+        if (el) el.style.visibility = visibility;
+      }
+    };
+  stack(mix.left, mix.cards);
+  wait("hidden");
+  square = () => {
+    square = null;
+    for (const el of layer?.querySelectorAll(".mix") ?? []) el.remove();
+    stack(to.draw, to.discard);
+    wait("");
+  };
+  const start = mix.at - since;
+  later(start, () => riffle(app, mix.cards));
+  later(start + SHUFFLE, () => {
+    // The word may linger; only the cards have landed.
+    layer?.querySelector(".said")?.classList.remove("mix");
+    square?.();
+    bump(app, "draw");
+    deal(app, late, 0);
+  });
+}
+const FLIGHT = 0.3;
+function riffle(app: HTMLElement, cards: number) {
+  const [a, b] = [".pile.discard svg", ".pile.draw svg"].map((s) =>
+    app.querySelector(s)?.getBoundingClientRect(),
+  );
+  if (!a || !b) return;
+  const from = { x: a.x + a.width / 2, y: a.y + a.height / 2 },
+    x = b.x + b.width / 2 - from.x,
+    y = b.y + b.height / 2 - from.y,
+    n = calm() ? 0 : Math.min(6, cards);
+  for (let i = 0; i < n; i++) {
+    const el = h(
+        "svg",
+        { class: "mix", viewBox: "0 0 20 28", width: 20, height: 28 },
+        cardBack(),
+      ) as SVGElement,
+      // Every other card takes the higher way, so that they seem to interleave.
+      rise = i % 2 ? 62 : 38;
+    place(el, from.x, from.y);
+    el.style.translate = "-50% -50%";
+    move(
+      el,
+      [0, 0.25, 0.5, 0.75, 1].map((t) => {
+        const up = Math.sin(t * Math.PI);
+        return {
+          opacity: 1,
+          transform: `translate(${x * t}px, ${y * t - rise * up}px) rotate(${-180 * t}deg) scale(${1 + 0.9 * up})`,
+        };
+      }),
+      FLIGHT,
+      "both",
+      (i * (SHUFFLE - FLIGHT)) / Math.max(1, n - 1),
+    ).finished.then(
+      () => el.remove(),
+      () => el.remove(),
+    );
+  }
+  const said = h("div", { class: "pop mix said" }, "切り直し");
+  place(said, from.x + x / 2, from.y + y / 2 - 30);
+  said.style.translate = "-50% -50%";
+  move(
+    said,
+    [
+      { opacity: 0, transform: "translateY(8px)" },
+      { opacity: 1, transform: "none", offset: 0.2 },
+      { opacity: 1, transform: "none", offset: 0.75 },
+      { opacity: 0, transform: "translateY(-8px)" },
+    ],
+    0.8,
+    "backwards",
+    n ? SHUFFLE - 0.15 : 0, // the cards would fly behind it
+  ).finished.then(
+    () => said.remove(),
+    () => said.remove(),
+  );
 }
 
 // Everything in the layer removes itself when its movement ends.

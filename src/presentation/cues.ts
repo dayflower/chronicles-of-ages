@@ -13,6 +13,8 @@ export const CUE_NAMES = [
   "deal",
   "card",
   "draw",
+  "discard",
+  "shuffle",
   "hit",
   "hurt",
   "parry",
@@ -224,6 +226,31 @@ const DESIGN: Record<
     0.13,
     (k) => [0, 0.06].map((at) => hiss(at, 2 * k.grain, 3 * k.grain, 0.04)),
   ],
+  // The hand is swept up, falling where dealing rises.
+  discard: [
+    0.11,
+    (k) =>
+      [0, 1, 2].map((i) =>
+        hiss(i * 0.07, (2.4 - i * 0.4) * k.grain, 1.1 * k.grain, 0.06),
+      ),
+  ],
+  // Two halves riffled into each other, then squared up on the table.
+  shuffle: [
+    0.12,
+    (k) => [
+      ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) =>
+        hiss(
+          i * 0.05,
+          (i % 2 ? 2.4 : 1.7) * k.grain,
+          2.8 * k.grain,
+          0.03,
+          0.7 + i * 0.04,
+        ),
+      ),
+      hiss(0.46, 0.9 * k.grain, 0.5 * k.grain, 0.06, 1.2),
+      note(0.46, tone(k, 0) / 2, 0.02, 0.07, 0.6),
+    ],
+  ],
   hit: [
     0.255,
     (k, w) => [
@@ -386,11 +413,31 @@ export interface Scene {
   call: { at: number; text: string } | null; // the enemy announces its move
   fall: number | null; // when the loser goes down
   gather: number; // when the hand closes the gap of the card played, and takes in what was drawn
+  reshuffle: Reshuffle | null;
+}
+// The draw pile ran out, and the discard pile became the new one.
+export interface Reshuffle {
+  at: number;
+  cards: number; // how many went back
+  left: number; // what the draw pile shows until then
+  early: string[]; // cards of the new hand that came from the old draw pile
 }
 // The cards are dealt once the two have come on.
 export const OPENING = 0.35;
 export const GATHER = 0.2; // how long the hand takes to close up
+export const SHUFFLE = 0.55; // from the first card leaving the discard pile to the last one landing
+export const DISCARD = 0.45; // for the whole hand, however many cards are left
+export const DEAL = { card: 0.24, gap: 0.05 }; // one card, and the time between two
 const MOST = 8;
+// Nothing but shuffling moves the random stream of a battle, so no mark in the state is needed.
+function reshuffled(before: Battle, after: Battle, ending: boolean) {
+  if (after.outcome || before.rng === after.rng) return null;
+  return {
+    cards: before.discard.length + (ending ? before.hand.length : 0),
+    left: ending ? 0 : before.draw.length,
+    early: ending ? before.draw.filter((id) => after.hand.includes(id)) : [],
+  };
+}
 export function sceneOf(
   def: Pick<Definition, "statuses">,
   before: Battle,
@@ -405,7 +452,10 @@ export function sceneOf(
     call: Scene["call"] = null;
   const pass = () => {
     turned = true;
-    turn = t + (beats.length ? 0.25 : 0.15);
+    turn = Math.max(
+      t + (beats.length ? 0.25 : 0.15),
+      before.hand.length ? DISCARD : 0,
+    );
     t = turn + 0.2;
   };
   for (const e of battleNews(def, before, after).slice(0, MOST)) {
@@ -420,7 +470,18 @@ export function sceneOf(
   }
   if (ending && !turned && !after.outcome) pass();
   // The last effect is seen through before the hand moves.
-  const gather = (beats.at(-1)?.at ?? 0) + 0.4;
+  const last = beats.at(-1)?.at ?? 0,
+    mixed = reshuffled(before, after, ending);
+  let gather = last + 0.4,
+    reshuffle: Reshuffle | null = null;
+  if (mixed) {
+    const n = mixed.early.length,
+      at = ending
+        ? turn + (n ? DEAL.card + (n - 1) * DEAL.gap : 0.1)
+        : last + 0.2;
+    reshuffle = { ...mixed, at };
+    if (!ending) gather = at + SHUFFLE;
+  }
   // Drawing leaves no line in the log. The card itself has left the hand.
   if (
     cmd.type === "play" &&
@@ -442,14 +503,33 @@ export function sceneOf(
       cues: [{ name: after.outcome === "won" ? "win" : "lose", weight: 0.5 }],
       event: null,
     });
-  } else if (ending)
+  } else if (ending && (!reshuffle || reshuffle.early.length))
     beats.push({
       at: turn,
       cues: [{ name: "deal", weight: 0.5 }],
       event: null,
     });
+  if (ending && before.hand.length)
+    beats.push({
+      at: 0,
+      cues: [{ name: "discard", weight: 0.5 }],
+      event: null,
+    });
+  if (reshuffle) {
+    beats.push({
+      at: reshuffle.at,
+      cues: [{ name: "shuffle", weight: 0.5 }],
+      event: null,
+    });
+    if (ending)
+      beats.push({
+        at: reshuffle.at + SHUFFLE,
+        cues: [{ name: reshuffle.early.length ? "draw" : "deal", weight: 0.5 }],
+        event: null,
+      });
+  }
   beats.sort((a, b) => a.at - b.at);
-  return { beats, turn, call, fall, gather };
+  return { beats, turn, call, fall, gather, reshuffle };
 }
 function soundsOf(e: BattleEvent, after: Battle): Beat["cues"] {
   const one = (name: CueName) => [{ name, weight: 0.5 }];

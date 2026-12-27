@@ -1451,6 +1451,54 @@ export const endIsNext = (b: {
   hand: { ok: boolean }[];
   intent?: { foeFalls: boolean } | null;
 }) => Boolean(b.intent?.foeFalls) || !b.hand.some((c) => c.ok);
+// The back of a card, small enough for the bar below the arena.
+export const cardBack = () =>
+  h(
+    "g",
+    { class: "back" },
+    h("rect", { x: 1, y: 1, width: 18, height: 26, rx: 2.5 }),
+    h("path", { d: "M10 8l4.5 6-4.5 6-4.5-6z" }),
+  );
+// A tidy pile to draw from and a loose one beside it. They grow with what is in them.
+export function piles(draw: number, discard: number) {
+  const pile = (kind: "draw" | "discard", name: string, n: number) =>
+    h(
+      "span",
+      { class: `pile ${kind}` },
+      h(
+        "svg",
+        { viewBox: "-5 -5 30 38", "aria-hidden": "true" },
+        n
+          ? Array.from({ length: Math.min(3, Math.ceil(n / 3)) }, (_, i) =>
+              h(
+                "g",
+                {
+                  transform:
+                    kind === "draw"
+                      ? `translate(${i * 2 - 2} ${2 - i * 2})`
+                      : `rotate(${[-9, 8, -2][i]} 10 14)`,
+                },
+                cardBack(),
+              ),
+            )
+          : h("rect", {
+              class: "none",
+              x: 1,
+              y: 1,
+              width: 18,
+              height: 26,
+              rx: 2.5,
+            }),
+      ),
+      `${name} ${n}`,
+    );
+  return h(
+    "span",
+    { class: "piles small dim" },
+    pile("draw", "山札", draw),
+    pile("discard", "捨て札", discard),
+  );
+}
 export function battleView(vm: BattleModel, on: Handlers) {
   const b = vm.battle;
   const intent = b.intent,
@@ -1564,7 +1612,7 @@ export function battleView(vm: BattleModel, on: Handlers) {
         { class: "energy" },
         `エネルギー ${b.hero.energy}/${b.hero.energyMax}`,
       ),
-      h("span", { class: "small dim" }, `山札 ${b.draw}　捨て札 ${b.discard}`),
+      piles(b.draw, b.discard),
       b.passives.map((p) => h("span", { class: "small" }, p)),
       b.loop && h("span", { class: "bad small" }, "同じ状態を繰り返している"),
       h(

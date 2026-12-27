@@ -40,6 +40,8 @@ const CUES: Record<CueName, string> = {
   deal: "手札配り",
   card: "カード使用",
   draw: "ドロー",
+  discard: "手札を捨てる",
+  shuffle: "切り直し",
   hit: "攻撃",
   hurt: "被弾",
   parry: "受け止め",
