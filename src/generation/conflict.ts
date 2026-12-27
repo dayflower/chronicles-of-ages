@@ -5,7 +5,7 @@ import { and, eq, evaluate, not, rel, satisfaction } from "../core/expr.ts";
 import { gain, hypothetical, transact } from "../core/physics.ts";
 import type { Rng } from "../core/rng.ts";
 import { calm, siteOf } from "../core/writers.ts";
-import { NEEDS } from "../data/semantics.ts";
+import { NEEDS, SPOILS } from "../data/semantics.ts";
 import type {
   ChangeKind,
   EventEntity,
@@ -490,7 +490,13 @@ const MOTIVES: Record<
     else {
       const i = b.add(
         "item",
-        { role: "spoil", tags: ["relic"], noun: "帳簿", worth: 15, props: {} },
+        {
+          role: "spoil",
+          tags: ["relic"],
+          noun: r.pick(SPOILS),
+          worth: 15,
+          props: {},
+        },
         "past",
         { parents: [victimOf] },
       );

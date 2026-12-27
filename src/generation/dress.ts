@@ -1,14 +1,24 @@
 // Stage 7: names, coordinates, look and sound. Only presentation data; structure is already fixed.
 
 import {
+  GEAR_LOOKS,
+  GOODS_LOOKS,
   GROUPS,
+  KANJI,
   LOCKABLE,
   NEEDS,
   PRINCIPLES,
+  RELIC_LOOKS,
   ROLES,
 } from "../data/semantics.ts";
 import { Namer } from "../language/naming.ts";
-import type { EntityKind, Point, Principle, Substance } from "../types.ts";
+import type {
+  EntityKind,
+  Item,
+  Point,
+  Principle,
+  Substance,
+} from "../types.ts";
 import type { Builder } from "./builder.ts";
 import {
   asCreature,
@@ -145,6 +155,42 @@ export function nameWorld(b: Builder) {
       ),
     );
   }
+  // Named after the first part of a place, as in "ナミル製の短剣". A single character such as
+  // "錫" would read as a material instead.
+  const origins = all("place")
+    .map((p) => S.ents[p].name.split("の")[0])
+    .filter((n) => n.length > 1);
+  // Looks take turns, so that a world does not repeat one while others are unused.
+  const turns = (list: string[]) => {
+    const order = r.shuffle(list);
+    return () => {
+      const look = order.shift() as string;
+      order.push(look);
+      return look;
+    };
+  };
+  const looks = {
+    gear: turns(GEAR_LOOKS),
+    relic: turns(RELIC_LOOKS),
+    goods: turns(GOODS_LOOKS),
+  };
+  const styled = (e: Item) =>
+    namer.unique((k) => {
+      const n = r.next(),
+        noun = e.noun ?? "";
+      if (e.role === "goods") {
+        if (n < 0.4 && !k) return noun;
+        return n < 0.75 && origins.length
+          ? `${r.pick(origins)}渡りの${noun}`
+          : `${looks.goods()}${noun}`;
+      }
+      if (e.role === "gear") {
+        if (n < 0.25 && origins.length) return `${r.pick(origins)}製の${noun}`;
+        // Nobody wants a worn bandage.
+        if (n < 0.5 && e.lean !== "heal") return `${looks.gear()}${noun}`;
+      } else if (n < 0.4) return `${looks.relic()}${noun}`;
+      return `${namer.root(e.tags)}${k ? namer.root(Object.keys(KANJI)) : ""}の${noun}`;
+    });
   for (const x of all("item")) {
     const e = asItem(S, x),
       T = e.of ? S.ents[e.of] : undefined,
@@ -181,13 +227,9 @@ export function nameWorld(b: Builder) {
     } else
       put(
         x,
-        e.role === "goods"
-          ? namer.unique((k) => `${k ? namer.root() : ""}${e.noun}`)
-          : e.role === "spoil"
-            ? namer.unique(
-                (k) => `${k ? `${namer.root()}の` : ""}古い${e.noun}`,
-              )
-            : namer.relic(e.noun, e.tags),
+        e.role === "spoil"
+          ? namer.unique((k) => `${k ? `${namer.root()}の` : ""}古い${e.noun}`)
+          : styled(e),
       );
   }
   for (const x of all("info")) put(x, "記録");

@@ -7,11 +7,13 @@ import { concerns, eq, evaluate } from "../src/core/expr.ts";
 import {
   applyOp,
   asCreature,
+  asItem,
   asPerson,
   asRoute,
   feels,
   ofKind,
 } from "../src/core/state.ts";
+import { GEAR, GEAR_MIX, SPOILS } from "../src/data/semantics.ts";
 import { eventBeasts } from "../src/generation/beasts.ts";
 import { carelessFight } from "../src/generation/ordeal.ts";
 import { appeal, witnesses } from "../src/generation/wishes.ts";
@@ -179,10 +181,31 @@ test("the epilogue does not call a wish fulfilled when only feelings changed", (
   assert.ok(checked >= 5);
 });
 
-test("a second old ledger is told apart by a proper phrase", () => {
+test("stolen papers are told apart by a proper phrase", () => {
   const names = SAMPLE.flatMap((w) =>
-    ofKind(world(w).initial, "item").map((i) => nameOf(world(w).initial, i)),
-  ).filter((n) => n.endsWith("帳簿"));
-  assert.ok(names.some((n) => n !== "古い帳簿"));
-  for (const n of names) assert.match(n, /^(.+の)?古い帳簿$/);
+    ofKind(world(w).initial, "item")
+      .filter((i) => asItem(world(w).initial, i).role === "spoil")
+      .map((i) => nameOf(world(w).initial, i)),
+  );
+  assert.ok(new Set(names).size > 1);
+  for (const n of names)
+    assert.match(n, new RegExp(`^(.+の)?古い(${SPOILS.join("|")})$`));
+});
+
+test("gear varies in words, but not in how many pieces serve each purpose", () => {
+  const nouns = new Set<string>();
+  for (const { initial: S } of SAMPLE.map(world)) {
+    const gear = ofKind(S, "item")
+      .map((i) => asItem(S, i))
+      .filter((e) => e.role === "gear");
+    assert.equal(new Set(gear.map((e) => e.noun)).size, gear.length);
+    for (const [lean, most] of Object.entries(GEAR_MIX))
+      assert.ok(gear.filter((e) => e.lean === lean).length <= most);
+    for (const e of gear) {
+      nouns.add(present(e.noun));
+      // "錫製の短剣" would name a material instead of a place.
+      assert.doesNotMatch(present(e.name), /^.製の/);
+    }
+  }
+  assert.ok(nouns.size > GEAR.length / 2);
 });

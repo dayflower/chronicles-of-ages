@@ -444,8 +444,8 @@ test("the forecasts of cards and of the enemy's move come true", () => {
 });
 test("a pending interception survives a JSON round trip", () => {
   let hit: Session | null = null,
-    d = world(4);
-  for (const w of [4, 2, 3, 8, 5]) {
+    d = world(7);
+  for (const w of [7, 10, 21, 23, 24]) {
     d = world(w);
     hit = before(d, "respond", 130, "stop");
     if (hit) break;

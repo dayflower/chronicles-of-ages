@@ -5,7 +5,13 @@ import { gain } from "../core/physics.ts";
 import { newBudget, solve } from "../core/regress.ts";
 import type { Rng } from "../core/rng.ts";
 import { capHolders, siteOf } from "../core/writers.ts";
-import { GEAR, GOODS, PRINCIPLES, SKILL_ARTS } from "../data/semantics.ts";
+import {
+  GEAR,
+  GEAR_MIX,
+  GOODS,
+  PRINCIPLES,
+  SKILL_ARTS,
+} from "../data/semantics.ts";
 import { bestReaction } from "../simulation/reactions.ts";
 import type {
   Cap,
@@ -590,7 +596,12 @@ export function addGrowth(b: Builder) {
     const t = i === 0 ? r.pick(close) : r.pick(adepts.length ? adepts : folk);
     S.ents[t].teaches ??= l;
   }
-  const gear = r.shuffle(GEAR);
+  const words = r.shuffle(GEAR);
+  const gear = r.shuffle(
+    (Object.keys(GEAR_MIX) as Lean[]).flatMap((lean) =>
+      words.filter((g) => g.lean === lean).slice(0, GEAR_MIX[lean]),
+    ),
+  );
   const start = gear.splice(
     gear.findIndex((g) => g.lean === "damage"),
     1,

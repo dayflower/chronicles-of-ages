@@ -267,10 +267,4 @@ export class Namer {
         : `${this.root(tags)}${this.root()}${noun}`,
     );
   }
-  relic(noun: string, tags: string[]) {
-    return this.unique(
-      (x) =>
-        `${this.root(tags)}${x ? this.root(Object.keys(KANJI)) : ""}の${noun}`,
-    );
-  }
 }
