@@ -1446,6 +1446,11 @@ const leave = (e: Event) => {
   clearTimeout(holding);
   foresee(e.currentTarget as Element, null);
 };
+// Ending the turn stands out only when no card is left to play, or when it wins the battle.
+export const endIsNext = (b: {
+  hand: { ok: boolean }[];
+  intent?: { foeFalls: boolean } | null;
+}) => Boolean(b.intent?.foeFalls) || !b.hand.some((c) => c.ok);
 export function battleView(vm: BattleModel, on: Handlers) {
   const b = vm.battle;
   const intent = b.intent,
@@ -1569,7 +1574,10 @@ export function battleView(vm: BattleModel, on: Handlers) {
       ),
       h(
         "button",
-        { class: "primary end", onclick: on.endTurn },
+        {
+          class: `end${endIsNext(b) ? " primary" : ""}${b.outcome ? " away" : ""}`,
+          onclick: on.endTurn,
+        },
         "ターンを終える",
       ),
     ),

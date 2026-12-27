@@ -1267,6 +1267,14 @@ button.card:disabled {
   padding: 8px clamp(12px, 5vw, 80px);
   flex-wrap: wrap;
 }
+/* Keeps its room, so that nothing around it moves. */
+.hud .end.away {
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.15s,
+    visibility 0.15s;
+}
 .energy {
   font-size: 1.15rem;
   font-weight: 700;

@@ -96,6 +96,8 @@ export function stageFight(s: Staging) {
       to.hand.map((c) => c.id),
       0,
     );
+    const end = app.querySelector(".hud .end");
+    if (end) move(end, [{ opacity: 0 }, {}], 0.24, "backwards");
     act(scene.turn, Number.POSITIVE_INFINITY);
     settle(scene.turn);
   };
@@ -113,6 +115,8 @@ export function stageFight(s: Staging) {
   };
   addEventListener("click", block, true);
   release = () => removeEventListener("click", block, true);
+  // The turn is out of the player's hands. The next screen brings the button back.
+  app.querySelector(".hud .end")?.classList.add("away");
 
   if (flown && box) {
     fly(app, flown, box, aim);

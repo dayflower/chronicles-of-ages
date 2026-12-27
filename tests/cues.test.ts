@@ -11,6 +11,7 @@ import {
   sceneOf,
   vary,
 } from "../src/presentation/cues.ts";
+import { endIsNext } from "../src/presentation/views.ts";
 import type { Battle, BattleNote, Definition } from "../src/types.ts";
 
 const world = (worldSeed: number, id: string): CueWorld => ({
@@ -188,4 +189,13 @@ test("a card does not hold the screen unless it ends the battle", () => {
     won.turn,
     "the cue of victory comes with the dialog",
   );
+});
+
+test("ending the turn stands out only when it is the natural next step", () => {
+  const card = { ok: true },
+    dead = { ok: false };
+  assert.equal(endIsNext({ hand: [dead, card] }), false);
+  assert.equal(endIsNext({ hand: [dead] }), true);
+  assert.equal(endIsNext({ hand: [] }), true);
+  assert.equal(endIsNext({ hand: [card], intent: { foeFalls: true } }), true);
 });
