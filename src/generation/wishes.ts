@@ -2,7 +2,7 @@
 // Nothing here breaks a held value, so fulfilling such a wish does not restore an earlier state.
 
 import { eq } from "../core/expr.ts";
-import type { PastChange, State } from "../types.ts";
+import type { PastChange, State, ValueKind } from "../types.ts";
 import type { Builder } from "./builder.ts";
 import { addValue } from "./structure.ts";
 import {
@@ -18,6 +18,14 @@ import {
   to,
 } from "./support.ts";
 
+// Wishes for something new or unsettled. Every other kind asks for a lost state to come back.
+export const FORWARD: ValueKind[] = [
+  "truth",
+  "peace",
+  "seat",
+  "prize",
+  "founding",
+];
 // Below this, the other person still holds the matter against somebody.
 export const FORGIVEN = 20;
 

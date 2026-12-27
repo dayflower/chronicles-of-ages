@@ -32,6 +32,7 @@ import type {
   Session,
   SessionEnding,
 } from "../types.ts";
+import { neverRan } from "./actions.ts";
 
 export function epilogue(ses: Session, def: Definition) {
   const S = ses.S,
@@ -73,7 +74,11 @@ export function epilogue(ses: Session, def: Definition) {
             evaluate(S, v.desired) &&
             !["secret", "grudge", "claim"].includes(v.kind) &&
             ses.history.some((h) =>
-              h.diff.some((d) => d.key.startsWith(`${v.about}.`)),
+              h.diff.some(
+                (d) =>
+                  d.key.startsWith(`${v.about}.`) ||
+                  d.key.includes(`:${v.about}>`),
+              ),
             ),
         )
         .sort((a, b) => b.importance - a.importance)[0];
@@ -82,6 +87,13 @@ export function epilogue(ses: Session, def: Definition) {
           `${goalText(S, def, got, got.kind === "home" ? p : null)}という願いは叶っていた`,
         );
       else if (prop(S, p, "ailing")) lines.push("体の不調は最後まで残った");
+      const rival = asPerson(S, p).values.find(
+        (v) => v.kind === "seat" && one(S, "heldBy", v.about) === hero,
+      );
+      if (rival)
+        lines.push(
+          `${n(rival.about)}の座を望んでいたが、そこに就いたのは${n(hero)}だった`,
+        );
       if (feels(S, p, hero) >= 50)
         lines.push(`${n(hero)}の話をするときは、いつも笑っていたという`);
       else if (feels(S, p, hero) <= -40)
@@ -104,7 +116,7 @@ export function epilogue(ses: Session, def: Definition) {
       const l = [
         ...f.map(
           (y) =>
-            `${n(y)}は${prop(S, y, "working") ? "動き続けた" : "止まったままだった"}`,
+            `${n(y)}は${prop(S, y, "working") ? "動き続けた" : neverRan(ses, y) ? "、動き出す日を待ち続けた" : "止まったままだった"}`,
         ),
         ...(x ? [`${n(x)}が去ることはなかった`] : []),
       ];

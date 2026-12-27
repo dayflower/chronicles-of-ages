@@ -2,7 +2,18 @@
 
 import { reduceBattle, startBattle } from "../combat/battle.ts";
 import { makeEnemy } from "../combat/enemies.ts";
-import { and, eq, evaluate, or, rel, utility } from "../core/expr.ts";
+import {
+  and,
+  conjuncts,
+  eq,
+  evaluate,
+  facilityNeeds,
+  members,
+  or,
+  refsOf,
+  rel,
+  utility,
+} from "../core/expr.ts";
 import { settle, transact } from "../core/physics.ts";
 import { impossible, newBudget, solve } from "../core/regress.ts";
 import {
@@ -56,6 +67,8 @@ import type {
   Session,
   SessionEnding,
   Special,
+  State,
+  Value,
 } from "../types.ts";
 import { choices, itemWorth, known, situations, subjects } from "./actions.ts";
 import { encounterActions, startEncounter } from "./encounters.ts";
@@ -114,13 +127,33 @@ export function start(def: Definition, playSeed: number): Session {
   syncDeck(ses, def);
   // What the hero already knows follows from origin and need, not from the solution.
   for (const v of asPerson(S, hero).values)
-    for (const id of [v.about]) if (S.ents[id]) see(ses, id);
+    if (S.ents[v.about]) {
+      see(ses, v.about);
+      for (const id of inTheWay(S, v)) {
+        see(ses, id);
+        const p = id && placeOf(S, id);
+        if (p) learnPlace(ses, p);
+      }
+    }
   for (const p of [asPerson(S, hero).home, here]) learnPlace(ses, p);
   observe(ses, def);
   refreshEndings(ses, def, null);
   const first = situations(ses, def)[0];
   if (first) ses.pending = { type: "event", target: first.target, intro: true };
   return ses;
+}
+// Somebody who longs for a thing has long known who has it, or what is still missing.
+function inTheWay(S: State, v: Value) {
+  if (v.kind === "seat") return [one(S, "heldBy", v.about)];
+  if (v.kind === "prize") return [one(S, "ownedBy", v.about)];
+  if (v.kind !== "founding") return [];
+  return conjuncts(facilityNeeds(S, v.about)).flatMap((e) =>
+    e[0] === "any" && e[2].kind === "source"
+      ? members(S, e[2])
+      : [...refsOf(e)]
+          .filter((id) => S.ents[id].kind === "item")
+          .flatMap((id) => [id, one(S, "ownedBy", id)]),
+  );
 }
 const see = (ses: Session, id: string | null | undefined) => {
   if (id && !ses.seen.includes(id)) ses.seen.push(id);

@@ -1,14 +1,16 @@
 // Stage 2-3: functions, their providers and dependencies, then roles and values. Entities are unnamed here.
 
 import { and, eq, rel } from "../core/expr.ts";
+import { successors } from "../core/physics.ts";
 import type { Rng } from "../core/rng.ts";
 import { calm } from "../core/writers.ts";
-import { OFFICE_TITLES, RELICS, SAPIENTS } from "../data/semantics.ts";
+import { NEEDS, OFFICE_TITLES, RELICS, SAPIENTS } from "../data/semantics.ts";
 import type {
   Blight,
   Drive,
   Expr,
   Person,
+  Principle,
   Props,
   Reason,
   Route,
@@ -19,9 +21,12 @@ import type {
 import type { Builder } from "./builder.ts";
 import { makeLaws } from "./frame.ts";
 import {
+  alive,
   asFacility,
   asPerson,
   asRoute,
+  asSource,
+  controllerPerson,
   feels,
   from,
   ofKind,
@@ -255,6 +260,23 @@ export function addPerson(
   );
   return p;
 }
+// Somebody who died before the story began.
+export function deceased(b: Builder, r: Rng, kinOf: string) {
+  const { home } = asPerson(b.S, kinOf);
+  const k = addPerson(
+    b,
+    r,
+    {
+      role: "common",
+      historic: true,
+      home,
+      props: { alive: false, buried: true, coin: 0 },
+    },
+    { roles: ["past"] },
+  );
+  b.link("at", k, home);
+  return k;
+}
 
 export function buildPeople(b: Builder) {
   const r = b.rng("people"),
@@ -411,6 +433,7 @@ export function buildPeople(b: Builder) {
   }
   b.settle();
   buildValues(b);
+  buildAspirations(b);
 }
 // Most relatives are close, some are distant and some have fallen out.
 const kinFeeling = (r: Rng) => {
@@ -547,4 +570,203 @@ export function buildValues(b: Builder) {
   for (const p of ofKind(S, "person"))
     if (one(S, "at", p) !== asPerson(S, p).home && prop(S, p, "alive"))
       S.ents[p].values = asPerson(S, p).values.filter((v) => v.kind !== "home");
+}
+
+// Wishes for something nobody has lost: an office, an item, a facility that has never run.
+// They start unmet, so buildProblems never breaks them. A few people hold one each.
+type Aspiration = "seat" | "prize" | "founding";
+export function buildAspirations(b: Builder) {
+  const S = b.S,
+    r = b.rng("aspirations"),
+    folk = ofKind(S, "person").filter((p) => alive(S, p)),
+    taken = new Set<string>(),
+    made: Record<Aspiration, number> = { seat: 0, prize: 0, founding: 0 },
+    make = { seat: seekSeat, prize: seekPrize, founding: seekFounding },
+    count = r.range(2, 4);
+  const pull = (p: string, kind: Aspiration) => {
+    const { drives: d, skills } = asPerson(S, p);
+    const likes = {
+      seat: d.pride * 1.6,
+      prize: skills.length ? 0.4 + d.curiosity * 0.6 : d.loyalty * 0.7,
+      founding: made.founding ? 0 : d.empathy * 1.2, // one unfinished work is enough for a world
+    };
+    return likes[kind] / (1 + 2 * made[kind]);
+  };
+  for (let n = 0; n < 12 && taken.size < count; n++) {
+    const options = folk
+      .filter((p) => !taken.has(p))
+      .flatMap((p) =>
+        (Object.keys(make) as Aspiration[]).map((kind) => ({
+          p,
+          kind,
+          w: pull(p, kind),
+        })),
+      )
+      .filter((x) => x.w > 0);
+    if (!options.length) break;
+    const { p, kind } = r.weighted(options, (x) => x.w);
+    if (!make[kind](b, r, p)) continue;
+    made[kind]++;
+    taken.add(p);
+  }
+  b.settle();
+}
+
+function seekSeat(b: Builder, r: Rng, p: string) {
+  const S = b.S,
+    offices = ofKind(S, "office");
+  if (offices.some((o) => one(S, "heldBy", o) === p)) return null;
+  const options = offices.flatMap((o) => {
+    const holder = one(S, "heldBy", o);
+    return holder
+      ? [{ o, holder, heir: successors(S, o, holder).includes(p) }]
+      : [];
+  });
+  if (!options.length) return null;
+  const { o, holder, heir } = r.weighted(options, (x) => (x.heir ? 4 : 1));
+  const { pride } = asPerson(S, p).drives;
+  return addValue(
+    b,
+    p,
+    "seat",
+    rel("heldBy", o, p),
+    28 + pride * 40 + (heir ? 6 : 0),
+    [{ type: heir ? "heir" : "ambition", who: holder }],
+    { about: o },
+  );
+}
+
+function seekPrize(b: Builder, r: Rng, p: string) {
+  const S = b.S,
+    { skills, drives: d } = asPerson(S, p),
+    // Whoever is close would simply hand it over.
+    owners = ofKind(S, "person").filter(
+      (q) => q !== p && alive(S, q) && feels(S, q, p) < 45,
+    );
+  if (!owners.length) return null;
+  const skill = skills.length && r.chance(0.6) ? r.pick(skills) : null,
+    craft = b.def.frame.principles.find((x) => x.id === skill),
+    fitting = RELICS.filter((x) => x.tags.some((t) => craft?.tags.includes(t))),
+    k = r.pick(fitting.length ? fitting : RELICS),
+    giver = craft ? null : deceased(b, r, p);
+  const i = b.add(
+    "item",
+    {
+      role: "relic",
+      noun: k.word,
+      tags: ["relic", ...k.tags],
+      worth: 30,
+      giver,
+      props: {},
+    },
+    "value",
+    { parents: [p] },
+  );
+  b.link(
+    "ownedBy",
+    i,
+    r.weighted(owners, (q) => (asPerson(S, q).role === "trader" ? 3 : 1)),
+  );
+  return addValue(
+    b,
+    p,
+    "prize",
+    rel("ownedBy", i, p),
+    28 + (craft ? d.curiosity + d.pride : d.loyalty + d.empathy) * 21,
+    [
+      craft
+        ? { type: "craft", skill: craft.id }
+        : { type: "legacy", who: giver },
+    ],
+    { about: i },
+  );
+}
+
+// A facility that lacks two of the things it needs, for the sake of somebody close.
+function seekFounding(b: Builder, r: Rng, p: string) {
+  const S = b.S,
+    { medium, principles, substances } = b.def.frame,
+    served = ofKind(S, "facility").map((f) => asFacility(S, f).need);
+  const cases = from(S, "feels", p)
+    .filter((x) => (x.value ?? 0) >= 45 && alive(S, x.to))
+    .flatMap(({ to: q }) =>
+      [
+        ...new Set([
+          ...medium.needs,
+          ...(SAPIENTS.find((s) => s.id === asPerson(S, q).sapient)?.needs ??
+            []),
+        ]),
+      ]
+        .filter((need) => !served.includes(need))
+        .map((need) => ({ q, need })),
+    );
+  if (!cases.length) return null;
+  const { q, need } = r.pick(cases),
+    principle: Principle = r.pick(principles),
+    others = ofKind(S, "person").filter((x) => x !== p && alive(S, x)),
+    substance = substances.find((s) => s.principle === principle.id)?.id,
+    source = ofKind(S, "source").find(
+      (s) =>
+        asSource(S, s).substance === substance && controllerPerson(S, s) !== p,
+    ),
+    idle = others.filter((x) => !one(S, "staffs", x)),
+    owners = others.filter((x) => x !== q && feels(S, x, p) < 60);
+  const lacks = r.sample(
+    [
+      ...(source ? ["supply"] : []),
+      ...(idle.length ? ["staff"] : []),
+      ...(owners.length ? ["core"] : []),
+    ],
+    2,
+  );
+  if (lacks.length < 2) return null;
+  const f = b.add(
+      "facility",
+      {
+        tags: [principle.id, ...principle.tags, ...NEEDS[need].tags],
+        need,
+        principle: principle.id,
+        unstarted: true,
+        props: { working: false, broken: false, sealed: false },
+      },
+      "value",
+      { parents: [p, q], roles: [`provides:${need}`] },
+    ),
+    site = asPerson(S, q).home,
+    parts: Expr[] = [];
+  b.link("at", f, site);
+  if (lacks.includes("supply") && substance)
+    parts.push(suppliedBy(substance, f));
+  if (lacks.includes("staff")) {
+    // Somebody without a post can do it, so that no other facility has to stop.
+    if (!idle.some((x) => asPerson(S, x).skills.includes(principle.id)))
+      asPerson(S, r.pick(idle)).skills.push(principle.id);
+    parts.push(staffedBy(principle.id, f));
+  }
+  if (lacks.includes("core")) {
+    const i = b.add(
+      "item",
+      {
+        role: "core",
+        of: f,
+        tags: ["core", principle.id, ...principle.tags],
+        worth: 30,
+        props: {},
+      },
+      "value",
+      { parents: [f] },
+    );
+    b.link("ownedBy", i, r.pick(owners));
+    parts.push(rel("at", i, site));
+  }
+  S.ents[f].req = and(...parts);
+  return addValue(
+    b,
+    p,
+    "founding",
+    eq(f, "working", true),
+    28 + asPerson(S, p).drives.empathy * 42,
+    [{ type: "unserved", who: q, need }],
+    { about: f },
+  );
 }

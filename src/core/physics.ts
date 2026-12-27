@@ -36,6 +36,8 @@ export type Rules = Pick<Definition, "laws">;
 export type Transaction =
   { ok: true; log: Diff[] } | { ok: false; reason: string };
 
+export const seeksOffice = (S: State, p: string, office: string) =>
+  (ent(S, p).values ?? []).some((v) => v.kind === "seat" && v.about === office);
 // Eligible successors in fixed order; eligibility is separate from the will to take office.
 export function successors(S: State, office: string, previous: string) {
   const { succession: basis, contract, skill } = asOffice(S, office);
@@ -54,7 +56,13 @@ export function successors(S: State, office: string, previous: string) {
     return trust > 40 ? trust : -1;
   };
   return ofKind(S, "person")
-    .filter((p) => p !== previous && alive(S, p) && !ent(S, p).protagonist)
+    .filter(
+      (p) =>
+        p !== previous &&
+        alive(S, p) &&
+        // The hero is never put in charge unasked.
+        (!ent(S, p).protagonist || seeksOffice(S, p, office)),
+    )
     .map((p) => ({ p, s: score(p) }))
     .filter((x) => x.s >= 0)
     .sort((a, b) => b.s - a.s || compareIds(a.p, b.p))

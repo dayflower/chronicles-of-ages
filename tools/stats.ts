@@ -11,8 +11,9 @@ import { normalize } from "../src/core/expr.ts";
 import { canonical, derive } from "../src/core/rng.ts";
 import { GENERATOR_VERSION } from "../src/core/version.ts";
 import { generate } from "../src/generation/generate.ts";
+import { FORWARD } from "../src/generation/wishes.ts";
 import { situations, start } from "../src/simulation/session.ts";
-import type { Ending, Expr, Person, State, ValueKind } from "../src/types.ts";
+import type { Ending, Expr, Person, State } from "../src/types.ts";
 
 // Replaces IDs by kind plus first-seen order, so repeated references to one object stay visible.
 export function abstract(S: State, expr: Expr) {
@@ -31,8 +32,6 @@ export function abstract(S: State, expr: Expr) {
   };
   return canonical(walk(normalize(expr)));
 }
-// Wishes for something new or unsettled. Every other kind asks for a lost state to come back.
-const FORWARD: ValueKind[] = ["truth", "peace"];
 type Row = ReturnType<typeof measure>;
 function measure(w: number) {
   const t = performance.now(),
@@ -67,6 +66,9 @@ function measure(w: number) {
     mainSteps: [...main.plans]
       .sort((a, b) => a.length - b.length)[0]
       .map((s) => s.kind),
+    aspirants: folk.filter((p) =>
+      p.values.some((v) => ["seat", "prize", "founding"].includes(v.kind)),
+    ).length,
     ailing: folk.filter((p) => p.props.ailing).length,
     confined: Object.values(S.rels).filter((r) => r.type === "confinedIn")
       .length,
@@ -140,10 +142,20 @@ export function summarize(list: Row[]) {
     meanScore: mean(ok.map((r) => r.score)),
     meanPlanLength: mean(ok.map((r) => r.planLength)),
     meanCollisions: mean(ok.map((r) => r.collisions)),
+    meanAspirants: mean(ok.map((r) => r.aspirants)),
     meanAiling: mean(ok.map((r) => r.ailing)),
     meanConfined: mean(ok.map((r) => r.confined)),
     restoringShare: mean(ok.map((r) => Number(r.restoring))),
     mainGoals: tally(ok.map((r) => r.main)),
+    // How many steps the shortest way to the main goal takes, for each kind of goal.
+    mainLengths: Object.fromEntries(
+      [...new Set(ok.map((r) => r.main))].map((k) => [
+        k,
+        tally(
+          ok.filter((r) => r.main === k).map((r) => `${r.mainSteps.length}`),
+        ),
+      ]),
+    ),
     mainSteps: tally(ok.flatMap((r) => r.mainSteps)),
     failureStages: tally(list.flatMap((r) => r.stages)),
     media: tally(ok.map((r) => r.medium)),

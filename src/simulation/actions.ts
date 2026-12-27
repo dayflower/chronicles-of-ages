@@ -1,7 +1,7 @@
 // Builds what the hero can do here from observable facts: legal changes x means x price.
 
 import { and, conjuncts, eq, evaluate, explain } from "../core/expr.ts";
-import { gain, hypothetical } from "../core/physics.ts";
+import { gain, hypothetical, seeksOffice } from "../core/physics.ts";
 import { canonical, derive } from "../core/rng.ts";
 import {
   activePhenomenon,
@@ -47,6 +47,7 @@ import type {
   ChangeDescription,
   Definition,
   Delta,
+  Ending,
   Expr,
   Means,
   Op,
@@ -646,8 +647,12 @@ export function situations(
       add(
         f,
         "matter",
-        prop(S, f, "working") ? `動き続ける${n(f)}` : `止まった${n(f)}`,
-        facilityState(S, def, f, here),
+        prop(S, f, "working")
+          ? `動き続ける${n(f)}`
+          : neverRan(ses, f)
+            ? `まだ動いたことのない${n(f)}`
+            : `止まった${n(f)}`,
+        facilityState(ses, def, f, here),
         actions,
         40,
       );
@@ -748,7 +753,9 @@ export function situations(
       add(
         i,
         "matter",
-        `戻ってきた${n(i)}`,
+        asFacility(S, asItem(S, i).of as string).unstarted
+          ? `据え付けを待つ${n(i)}`
+          : `戻ってきた${n(i)}`,
         `${n(i)}は、${n(asItem(S, i).of)}に欠かせない部品だ。`,
         bindMeans(ctx, {
           kind: "install",
@@ -853,7 +860,20 @@ export const choices = (s: Subject) => [
   ...s.help,
 ];
 
-function facilityState(S: State, def: Definition, f: string, here: string) {
+// Whether a facility is still waiting for its very first run.
+export const neverRan = (ses: Session, f: string) =>
+  Boolean(asFacility(ses.S, f).unstarted) &&
+  !prop(ses.S, f, "working") &&
+  !ses.history.some((c) =>
+    c.diff.some((d) => d.key === `${f}.working` && d.after === true),
+  );
+export function facilityState(
+  ses: Session,
+  def: Definition,
+  f: string,
+  here: string,
+) {
+  const S = ses.S;
   const { req } = asFacility(S, f);
   const misses = explain(
     S,
@@ -881,7 +901,7 @@ function facilityState(S: State, def: Definition, f: string, here: string) {
     at = placeOf(S, f) === here ? "" : `${nameOf(S, placeOf(S, f))}にある`;
   return prop(S, f, "working")
     ? `${at}${n}は、休みなく動いている。`
-    : `${at}${n}は止まっている。${[...new Set(why)].join("うえに、")}ためだ。`;
+    : `${at}${n}は${neverRan(ses, f) ? "、まだ一度も動いたことがない" : "止まっている"}。${[...new Set(why)].join("うえに、")}ためだ。`;
 }
 
 function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
@@ -1067,6 +1087,7 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
     const shared = e.values.some(
       (v) =>
         !evaluate(S, v.desired) &&
+        !["seat", "prize"].includes(v.kind) && // only one of them can have it
         asPerson(S, hero).values.some((w) => w.about === v.about),
     );
     const ready = like >= 40 || (shared && like >= 0);
@@ -1087,6 +1108,7 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
           : { disabled: `${name}はまだ、旅を共にするほど心を許していない` }),
       });
   }
+  if (free) talk.push(...backing(ctx, ses, q));
   if (mate)
     talk.push({
       kind: "part",
@@ -1169,14 +1191,18 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
 
   // Belongings, lessons and services.
   const trade: ActionDraft[] = [];
+  // Only the first few are shown: what the hero is after, then what opens or runs something.
+  const sought = JSON.stringify([
+    asPerson(S, hero).values.map((v) => v.desired),
+    ses.endings.filter((x) => x.discovered).map((x) => x.condition),
+  ]);
+  const urgency = (i: string) =>
+    sought.includes(`"${i}"`)
+      ? 2
+      : Number(["core", "key", "tool"].includes(asItem(S, i).role));
   const goods = to(S, "ownedBy", q)
     .map((r) => r.from)
-    .sort(
-      (a, b) =>
-        Number(["core", "key", "tool"].includes(asPerson(S, b).role)) -
-          Number(["core", "key", "tool"].includes(asPerson(S, a).role)) ||
-        (a < b ? -1 : 1),
-    );
+    .sort((a, b) => urgency(b) - urgency(a) || (a < b ? -1 : 1));
   for (const i of cap1(goods, 3))
     if (free)
       for (const a of bindMeans(ctx, {
@@ -1194,6 +1220,7 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
   for (const i of to(S, "ownedBy", hero).map((r) => r.from)) {
     if (isEntrusted(S, i) && loserOf(S, i) !== q) continue;
     const g = gain(S, def, q, [link("ownedBy", i, q)]) ?? 0;
+    const longed = e.values.some((v) => v.kind === "prize" && v.about === i);
     const kept = Boolean(prop(S, i, "taken")) && loserOf(S, i) === q;
     if (g > 5)
       trade.push({
@@ -1208,8 +1235,8 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
             : [{ op: "feel", from: q, to: hero, delta: 25 } satisfies Op]),
         ],
         means: { type: "direct" },
-        label: `${name}に${n(i)}を返す`,
-        short: "返す",
+        label: `${name}に${n(i)}を${longed ? "渡す" : "返す"}`,
+        short: longed ? "渡す" : "返す",
         effects: [kept ? `${name}の信頼が少し増す` : `${name}の信頼を得る`],
         notes:
           ent(S, i).battle && !isEntrusted(S, i)
@@ -1325,15 +1352,16 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
   // Office and hostility.
   const hard: ActionDraft[] = [];
   for (const r of to(S, "heldBy", q)) {
-    const goal = ses.endings.find(
-      (x) =>
-        x.discovered && JSON.stringify(x.condition).includes(`"${r.from}"`),
-    );
-    if (!goal || !free) continue;
-    const seat = goal.goals.find(
-      (g) => g.about === r.from && g.desired[0] === "rel",
-    )?.desired as RelExpr | undefined;
-    const heir = (seat?.[3] as string | undefined) ?? null;
+    if (
+      !free ||
+      !ses.endings.some(
+        (x) =>
+          x.discovered && JSON.stringify(x.condition).includes(`"${r.from}"`),
+      )
+    )
+      continue;
+    const heirs = heirsTo(ses.endings, r.from);
+    const heir = heirs.includes(hero) ? hero : (heirs[0] ?? null);
     if (heir === q) continue;
     hard.push(
       ...bindMeans(ctx, {
@@ -1385,6 +1413,70 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
       hard,
       20,
     );
+}
+// Who the known endings would put in an office.
+const heirsTo = (endings: Session["endings"], office: string) =>
+  endings
+    .filter((x) => x.discovered)
+    .flatMap((x): Ending["goals"] => x.goals)
+    .filter((g) => g.about === office && g.desired[0] === "rel")
+    .map((g) => (g.desired as RelExpr)[3] as string);
+// People whose word counts when an office is filled: its own group, or anybody where it has none.
+export function voices(S: State, hero: string, office: string) {
+  const holder = one(S, "heldBy", office),
+    { group } = asOffice(S, office);
+  const folk = ofKind(S, "person").filter(
+    (p) =>
+      alive(S, p) &&
+      p !== hero &&
+      p !== holder &&
+      !seeksOffice(S, p, office) &&
+      (!holder || feels(S, p, holder) < 45),
+  );
+  const members = folk.filter((p) => group && has(S, "memberOf", p, group));
+  return members.length ? members : folk;
+}
+// With somebody's word the hero can take an office without facing its holder, or when it is vacant.
+function backing({ S, def }: Context, ses: Session, q: string): ActionDraft[] {
+  const hero = def.hero,
+    name = nameOf(S, q);
+  return ofKind(S, "office")
+    .filter(
+      (o) =>
+        one(S, "heldBy", o) !== hero &&
+        heirsTo(ses.endings, o).includes(hero) &&
+        voices(S, hero, o).includes(q),
+    )
+    .map((o) => {
+      const holder = one(S, "heldBy", o),
+        need = holder ? 45 : 15,
+        lack = need - feels(S, q, hero),
+        pay = cheapestOffer(S, def, q, lack > 0 ? Math.max(5, lack) : 0),
+        change = { kind: "appoint" as const, target: o, person: hero },
+        act = `${name}の推挙を受け、${phrase(S, def, change)}`;
+      return {
+        ...change,
+        delta: change,
+        ops: [
+          ...pay.ops,
+          link("heldBy", o, hero),
+          ...(holder
+            ? [{ op: "feel", from: holder, to: hero, delta: -25 } as Op]
+            : []),
+        ],
+        means: { type: pay.free ? "consent" : "bargain", with: q },
+        consent: q,
+        label: pay.text && !pay.unaffordable ? `${pay.text}、${act}` : act,
+        effects: [],
+        notes: holder ? [`座を追われる${nameOf(S, holder)}の恨みを買う`] : [],
+        ...termsOf(pay, act),
+        ...(pay.unaffordable
+          ? {
+              disabled: `${name}の後ろ盾を得るには、信頼か、${pay.text}が要る`,
+            }
+          : {}),
+      } satisfies ActionDraft;
+    });
 }
 // Ways to make up with somebody who blames the wrong person: the truth, what they lost, or amends.
 function clearSuspicion(

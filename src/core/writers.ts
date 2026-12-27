@@ -147,6 +147,13 @@ export const allotments = (S: State, source: string, facility: string) => {
     ),
   );
 };
+// Nobody can deal over belongings with somebody who is locked up.
+const ownerFree = (S: State, item: string): Expr[] => {
+  const owner = one(S, "ownedBy", item);
+  return owner && one(S, "confinedIn", owner)
+    ? [["not", ["rel", "confinedIn", owner, "*"]]]
+    : [];
+};
 const isStaffable = (S: State, p: string) =>
   alive(S, p) && !ent(S, p).protagonist;
 
@@ -368,13 +375,27 @@ export function writers(S: State, e: Expr): Writer[] {
         ),
       ];
     return [
-      delta(S, "install", null, x, [
-        { op: "move", type: "at", from: x, to: y },
-      ]),
+      delta(
+        S,
+        "install",
+        null,
+        x,
+        [{ op: "move", type: "at", from: x, to: y }],
+        ownerFree(S, x),
+      ),
     ];
   }
   if (type === "ownedBy")
-    return [delta(S, "give", null, x, [{ op: "move", type, from: x, to: y }])];
+    return [
+      delta(
+        S,
+        "give",
+        null,
+        x,
+        [{ op: "move", type, from: x, to: y }],
+        ownerFree(S, x),
+      ),
+    ];
   if (type === "heldBy")
     return [
       delta(

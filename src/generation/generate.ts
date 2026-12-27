@@ -1,7 +1,8 @@
 // Entry point of world generation: up to eight independent candidates, fixed thresholds, explicit failure.
 
 import { combatScale, makeCards, makeStatuses } from "../combat/cards.ts";
-import { or } from "../core/expr.ts";
+import { evaluate, or } from "../core/expr.ts";
+import { hypothetical } from "../core/physics.ts";
 import { newBudget, solve } from "../core/regress.ts";
 import { derive, stream } from "../core/rng.ts";
 import {
@@ -47,7 +48,7 @@ import {
   placeKnowledge,
 } from "./solution.ts";
 import { buildFunctions, buildPeople, buildPlaces } from "./structure.ts";
-import { buildWishes, placeWitnesses, witnesses } from "./wishes.ts";
+import { buildWishes, FORWARD, placeWitnesses, witnesses } from "./wishes.ts";
 
 export const CANDIDATES = 8;
 const REPAIRS = 3;
@@ -57,8 +58,8 @@ function discovery(b: Builder) {
   const S = b.S,
     infos = ofKind(S, "info");
   for (const e of b.def.endings) {
-    if (e.type === "own" && ["truth", "peace"].includes(e.goals[0].kind)) {
-      e.discoverWhen = ["const", true]; // the open question itself is no secret to whoever asks it
+    if (e.type === "own" && FORWARD.includes(e.goals[0].kind)) {
+      e.discoverWhen = ["const", true]; // what the hero longs for is no secret to the hero
       continue;
     }
     const h = b.def.past.find((x) => x.id === e.cause);
@@ -169,11 +170,16 @@ function openingPlace(b: Builder) {
       b.apply({ op: "move", type: "at", from: hero, to: p });
       b.def.initial = S;
       const events = situations(start(b.def, 0), b.def);
-      const usable = events
-        .flatMap((e) => e.actions)
-        .filter((a) => !a.disabled).length;
+      const open = events.flatMap((e) => e.actions).filter((a) => !a.disabled),
+        usable = open.length;
       return {
         p,
+        // A first act that already fulfils an ending would leave nothing to tell.
+        rash: open.some((a) =>
+          hypothetical(S, b.def, a.ops ?? [], () =>
+            b.def.endings.some((e) => evaluate(S, e.condition)),
+          ),
+        ),
         s:
           (events.length >= 2 && usable >= 3 ? 1000 : 0) +
           (events[0]?.score ?? 0) -
@@ -182,6 +188,7 @@ function openingPlace(b: Builder) {
           (p === home ? 5 : 0),
       };
     })
+    .filter((x) => !x.rash)
     .sort((a, z) => z.s - a.s || (a.p < z.p ? -1 : 1));
   if (!scored.length)
     throw new GenerationFailure(

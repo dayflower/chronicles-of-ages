@@ -5,6 +5,7 @@ import {
   alive,
   asFacility,
   asInfo,
+  asOffice,
   asPerson,
   asRoute,
   asSource,
@@ -29,9 +30,11 @@ import type {
   ReasonType,
   RelationType,
   State,
+  Succession,
   Term,
   TieKind,
   Value,
+  ValueKind,
 } from "../types.ts";
 import { sentence, V, type VerbForm } from "./grammar.ts";
 
@@ -63,6 +66,7 @@ const VERB = {
   slay: V("奪う", 5),
   hand: V("渡す", 5),
   restore: V("戻す", 5),
+  fit: V("据え付ける", 1),
   publish: V("明かす", 5),
   appoint: V("就ける", 1),
   depose: V("退ける", 1),
@@ -136,7 +140,9 @@ export function frameOf(S: State, def: Definition, d: ChangeDescription) {
     case "pick":
       return { obj: `${n(d.target)}を`, verb: VERB.pick };
     case "install":
-      return { obj: `${n(d.target)}を元の場所へ`, verb: VERB.restore };
+      return T.kind === "item" && T.of && asFacility(S, T.of).unstarted
+        ? { obj: `${n(d.target)}を${n(T.of)}に`, verb: VERB.fit }
+        : { obj: `${n(d.target)}を元の場所へ`, verb: VERB.restore };
     case "seize":
     case "take":
       return { obj: `${n(d.target)}を`, verb: VERB.take };
@@ -150,6 +156,8 @@ export function frameOf(S: State, def: Definition, d: ChangeDescription) {
     case "learn":
       return { obj: `${infoTopic(S, def, d.target)}を`, verb: VERB.learn };
     case "appoint":
+      if (d.person === def.hero)
+        return { obj: `${n(d.target)}の座に`, verb: VERB.post };
       return {
         obj: `${n(d.person)}を${n(d.target)}の座に`,
         verb: VERB.appoint,
@@ -233,7 +241,7 @@ export function reasonText(S: State, def: Definition, h: PastChange) {
         .flatMap((e) => e.values ?? [])
         .find((x) => x.id === r.value);
       return v
-        ? `${actor}には「${goalText(S, def, v, h.actor)}」という願いがあったからだった`
+        ? `${actor}には「${goalText(S, def, v, FOR_ONESELF.includes(v.kind) ? null : h.actor)}」という願いがあったからだった`
         : `${actor}に得があったからだった`;
     }
     case "quarrel":
@@ -247,6 +255,8 @@ export function reasonText(S: State, def: Definition, h: PastChange) {
   }
 }
 
+// Wishes that are always for whoever holds them, so that their own words leave the holder out.
+const FOR_ONESELF: ValueKind[] = ["seat", "prize", "founding"];
 type GoalLike = Pick<Value, "kind" | "about" | "reasons">;
 export function goalText(
   S: State,
@@ -264,6 +274,16 @@ export function goalText(
     return say(`${n(a)}を病から`, V("救う", 5));
   if (["lifeline", "duty", "devotion", "rival"].includes(k))
     return say(`${n(a)}を再び`, V("動かす", 5));
+  const own = !holder || holder === def.hero;
+  if (k === "seat")
+    return own
+      ? say(`${n(a)}の座に`, VERB.post)
+      : say(`${n(holder)}を${n(a)}の座に`, VERB.appoint);
+  if (k === "prize")
+    return own
+      ? say(`${n(a)}を`, V("手に入れる", 1))
+      : say(`${n(a)}を${n(holder)}の手に`, VERB.hand);
+  if (k === "founding") return say(`${n(a)}を初めて`, V("動かす", 5));
   if (k === "relic" || (k === "claim" && T.kind === "item"))
     return say(
       `${n(a)}を${holder ? `${n(holder)}の手に` : ""}`,
@@ -391,6 +411,13 @@ export function tieText(S: State, p: string, q: string, other: string) {
   return `${other}の${word}${strained ? `（折り合いは悪${now ? "い" : "かった"}）` : ""}`;
 }
 
+// Why somebody may count on an office, by how it is passed on.
+const CLAIMS: Record<Succession, (holder: string, office: string) => string> = {
+  kin: (p, o) => `${p}は今の主の身内で、いずれ${o}を継ぐ日に備えてきた`,
+  contract: (p, o) => `次に${o}となるのは${p}だと、かねて約束されていた`,
+  skill: (p, o) => `${p}は、${o}に求められる技を身につけてきた`,
+  trust: (p, o) => `${p}を${o}に推す声は、前からあった`,
+};
 export function valueReason(
   S: State,
   def: Definition,
@@ -420,6 +447,14 @@ export function valueReason(
     home: () => `${holder}の生まれ育った場所だ`,
     pride: () => `${holder}が誇りとしてきた役目だ`,
     grief: () => `${n(r.who)}を失った痛みが消えない`,
+    heir: () => CLAIMS[asOffice(S, v.about).succession](holder, n(v.about)),
+    ambition: () =>
+      `${holder}は、自分こそ${n(v.about)}にふさわしいと信じている`,
+    legacy: () => `亡き${n(r.who)}が、${holder}に遺すはずだった品だ`,
+    craft: () =>
+      `${def.frame.principles.find((x) => x.id === r.skill)?.word ?? "同じ"}の技を修めた者なら、一度は手にしたいと願う品だ`,
+    unserved: () =>
+      `${n(r.who)}は今も、${NEEDS[r.need ?? ""]?.lack ?? "不自由"}に耐えながら暮らしている`,
     unexplained: () =>
       S.ents[r.who as string].kind === "person"
         ? `${word ? `${holder}の${word}の` : ""}${n(r.who)}がなぜ命を落としたのか、${word ? "" : `${holder}は`}今も分かっていない`

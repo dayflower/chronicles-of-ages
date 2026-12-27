@@ -118,7 +118,12 @@ export type ReasonType =
   | "lovedNeeds"
   | "secret"
   | "unexplained"
-  | "suspicion";
+  | "suspicion"
+  | "heir"
+  | "ambition"
+  | "legacy"
+  | "craft"
+  | "unserved";
 export interface Reason {
   type: ReasonType;
   who?: string | null;
@@ -127,6 +132,7 @@ export interface Reason {
   facility?: string;
   phenomenon?: string;
   filter?: string | null;
+  skill?: string;
   info?: string;
   site?: string;
   deed?: string;
@@ -151,7 +157,10 @@ export type ValueKind =
   | "removal"
   | "relief"
   | "rule"
-  | "justice";
+  | "justice"
+  | "seat" // take an office one has never held
+  | "prize" // obtain an item one has never owned
+  | "founding"; // bring a facility that has never run into operation
 export interface Value {
   id: string;
   kind: ValueKind;
@@ -253,6 +262,7 @@ export interface Facility extends EntityBase {
   need: string | null;
   principle: string; // cells have neither
   ward?: string;
+  unstarted?: boolean; // had never run when the story began
 }
 export interface Source extends EntityBase {
   kind: "source";

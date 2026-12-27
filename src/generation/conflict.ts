@@ -1,8 +1,8 @@
 // Stage 4: problems. A held value is broken by a legal past change, and whoever made that change
 // must measurably gain from it. When nobody would, the structure that gives a motive is synthesised.
 
-import { and, eq, evaluate, not, rel } from "../core/expr.ts";
-import { gain, transact } from "../core/physics.ts";
+import { and, eq, evaluate, not, rel, satisfaction } from "../core/expr.ts";
+import { gain, hypothetical, transact } from "../core/physics.ts";
 import type { Rng } from "../core/rng.ts";
 import { calm } from "../core/writers.ts";
 import { NEEDS } from "../data/semantics.ts";
@@ -22,8 +22,8 @@ import type {
 import { type Builder, GenerationFailure } from "./builder.ts";
 import {
   addBlight,
-  addPerson,
   addValue,
+  deceased,
   healthy,
   suppliedBy,
 } from "./structure.ts";
@@ -281,21 +281,6 @@ export function recordPast(
   b.apply({ op: "create", entity: e });
   b.def.past.push(h);
   return h;
-}
-function deceased(b: Builder, r: Rng, kinOf: string) {
-  const k = addPerson(
-    b,
-    r,
-    {
-      role: "common",
-      historic: true,
-      home: asPerson(b.S, kinOf).home,
-      props: { alive: false, buried: true, coin: 0 },
-    },
-    { roles: ["past"] },
-  );
-  b.link("at", k, asPerson(b.S, kinOf).home);
-  return k;
 }
 const lovedOf = (S: State, c: string, except: string[] = []) =>
   from(S, "feels", c)
@@ -587,6 +572,19 @@ const MOTIVES: Record<
   },
 };
 
+// The unmet value that a change brings closest to fulfilment.
+function furthered(b: Builder, c: string, ops: Op[]) {
+  const S = b.S,
+    open = asPerson(S, c).values.filter((w) => !evaluate(S, w.desired)),
+    degrees = () => open.map((w) => satisfaction(S, w.desired) * w.importance),
+    before = degrees(),
+    after = hypothetical(S, b.def, ops, degrees) ?? before;
+  return open
+    .map((w, i) => ({ w, by: after[i] - before[i] }))
+    .filter((x) => x.by > 0)
+    .sort((x, y) => y.by - x.by)[0]?.w;
+}
+
 function commit(
   b: Builder,
   p: string,
@@ -714,9 +712,7 @@ export function buildProblems(b: Builder) {
               .filter((y) => y.g > 6)
               .sort((a, z) => z.g - a.g)[0];
             if (ready && !kinds.has("ready")) {
-              const own = asPerson(b.S, ready.c).values.find(
-                (w) => !evaluate(b.S, w.desired),
-              );
+              const own = furthered(b, ready.c, x.ops(ready.c));
               if (own) {
                 h = commit(b, p, v, x, ready.c, {
                   value: own,

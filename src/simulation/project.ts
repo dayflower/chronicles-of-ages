@@ -66,8 +66,9 @@ import type {
   State,
   Status,
   Subject,
+  Value,
 } from "../types.ts";
-import { choices, known, subjects } from "./actions.ts";
+import { choices, facilityState, known, subjects } from "./actions.ts";
 import { encounterActions } from "./encounters.ts";
 import { chronicle, disclosure, epilogue, historyText } from "./epilogue.ts";
 import { interceptOptions } from "./session.ts";
@@ -271,7 +272,9 @@ function fieldModel(ses: Session, def: Definition, events: Subject[]) {
         v,
         v.kind === "relic" || v.kind === "office" ? hero : null,
       ),
-      why: valueReason(S, def, v, hero),
+      why: [valueReason(S, def, v, hero), ...rememberedText(def, v)]
+        .filter(Boolean)
+        .join("。"),
     })),
     chronicle: chronicle(ses, def),
     endings: endingViews(ses, def, here, seen),
@@ -413,7 +416,7 @@ function departedViews(S: State, def: Definition, scope: Scope) {
         (i) => asInfo(S, i).fact === "motive" && asInfo(S, i).change === h.id,
       ),
   );
-  return def.past.flatMap((h) => {
+  const slain = def.past.flatMap((h) => {
     if (h.kind !== "slay" || !asPerson(S, h.target).historic) return [];
     const deed = records.find(
       (i) => asInfo(S, i).fact === "deed" && asInfo(S, i).change === h.id,
@@ -429,11 +432,7 @@ function departedViews(S: State, def: Definition, scope: Scope) {
     if (!scope.all && !deed && !mourners.length && !hidden) return [];
     return [
       {
-        id: h.target,
-        name: nameOf(S, h.target),
-        body: bodyWord(def, asPerson(S, h.target).sapient),
-        gender: genderWord(S, h.target),
-        look: lookOf(S, h.target),
+        ...portrait(S, def, h.target),
         account: [
           deed ? infoText(S, def, deed) : sentence(changeText(S, def, h)),
           ...mourners.map((m) =>
@@ -445,7 +444,38 @@ function departedViews(S: State, def: Definition, scope: Scope) {
       },
     ];
   });
+  // Those who died of nothing worth telling are remembered by what they meant to leave behind.
+  const others = ofKind(S, "person").filter(
+    (p) =>
+      scope.all && asPerson(S, p).historic && !slain.some((x) => x.id === p),
+  );
+  return [
+    ...slain,
+    ...others.map((p) => ({
+      ...portrait(S, def, p),
+      account: ofKind(S, "person")
+        .flatMap((q) =>
+          asPerson(S, q)
+            .values.filter((v) => v.reasons.some((r) => r.who === p))
+            .map((v) =>
+              sentence(
+                `${nameOf(S, v.about)}を${nameOf(S, q)}に遺すつもりでいた`,
+              ),
+            ),
+        )
+        .join(""),
+      killer: null,
+      mourners: [],
+    })),
+  ];
 }
+const portrait = (S: State, def: Definition, p: string) => ({
+  id: p,
+  name: nameOf(S, p),
+  body: bodyWord(def, asPerson(S, p).sapient),
+  gender: genderWord(S, p),
+  look: lookOf(S, p),
+});
 function deathBonds(
   S: State,
   hero: string,
@@ -878,6 +908,33 @@ function personView(ses: Session, def: Definition, s: Subject) {
     lessons: acts(of("growth")),
   };
 }
+// Who had what an open wish is about when the story began. The hero has known it all along,
+// and later changes are left out, because nobody may have told the hero of them.
+function rememberedText(def: Definition, v: Value) {
+  const S = def.initial;
+  return keepersOf(S, v).map(({ of, keeper }) => {
+    const who = `${nameOf(S, placeOf(S, keeper))}の${nameOf(S, keeper)}`;
+    return of === v.about
+      ? v.kind === "seat"
+        ? `旅の始めには、${who}がその座にあった`
+        : `旅の始めには、${who}の手にあった`
+      : `旅の始めには、${nameOf(S, of)}は${who}の手にあった`;
+  });
+}
+function keepersOf(S: State, v: Value) {
+  const things =
+    v.kind === "seat" || v.kind === "prize"
+      ? [v.about]
+      : v.kind === "founding"
+        ? ofKind(S, "item").filter(
+            (i) => asItem(S, i).role === "core" && asItem(S, i).of === v.about,
+          )
+        : [];
+  return things.flatMap((of) => {
+    const keeper = one(S, v.kind === "seat" ? "heldBy" : "ownedBy", of);
+    return keeper ? [{ of, keeper }] : [];
+  });
+}
 function introText(ses: Session, def: Definition) {
   const S = ses.S,
     hero = def.hero,
@@ -893,17 +950,36 @@ function introText(ses: Session, def: Definition) {
     `${n(placeOf(S, hero))}。${H.roleWord}の${H.name}は、足を止めた。`,
   ];
   if (v) {
-    const T = S.ents[v.about];
+    const T = S.ents[v.about],
+      held = keepersOf(S, v)[0],
+      whereabouts = held
+        ? `${n(placeOf(S, held.keeper))}の${n(held.keeper)}`
+        : "";
     const states: Partial<Record<EntityKind, string>> = {
-        facility: `${T?.name}が止まってしまった。`,
+        facility:
+          v.kind === "founding"
+            ? // The event that follows says the rest when it is about the same facility.
+              (ses.pending?.type === "event" && ses.pending.target === v.about
+                ? `${T?.name}は、まだ一度も動いたことがない。`
+                : facilityState(ses, def, v.about, placeOf(S, hero) ?? "")) +
+              (held ? `${n(held.of)}は今、${whereabouts}の手にある。` : "")
+            : `${T?.name}が止まってしまった。`,
         person:
           v.kind === "peace"
             ? `${T?.name}は、もう口をきこうともしない。`
             : one(S, "confinedIn", v.about)
               ? `${T?.name}が捕らわれている。`
               : `${T?.name}の体が日ごとに弱っている。`,
-        item: `${T?.name}が手元から消えた。`,
-        office: `${T?.name}の座を追われた。`,
+        item:
+          v.kind === "prize"
+            ? `${T?.name}は今、${whereabouts}の手にある。`
+            : `${T?.name}が手元から消えた。`,
+        office:
+          v.kind === "seat"
+            ? held
+              ? `今の${T?.name}は、${whereabouts}だ。`
+              : `${T?.name}の座は空いている。`
+            : `${T?.name}の座を追われた。`,
         place: `故郷の${T?.name}へ帰る道が断たれている。`,
         phenomenon: `${T?.name}が迫っている。`,
       },

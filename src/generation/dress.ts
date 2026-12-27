@@ -1,6 +1,12 @@
 // Stage 7: names, coordinates, look and sound. Only presentation data; structure is already fixed.
 
-import { GROUPS, LOCKABLE, PRINCIPLES, ROLES } from "../data/semantics.ts";
+import {
+  GROUPS,
+  LOCKABLE,
+  NEEDS,
+  PRINCIPLES,
+  ROLES,
+} from "../data/semantics.ts";
 import { Namer } from "../language/naming.ts";
 import type { EntityKind, Point, Principle, Substance } from "../types.ts";
 import type { Builder } from "./builder.ts";
@@ -76,7 +82,9 @@ export function nameWorld(b: Builder) {
         namer.unique((k) => `${k ? namer.root() : ""}${r.pick(LOCKABLE)}`),
       );
     else {
-      const need = f.needs.find((n) => n.id === e.need);
+      const need =
+        f.needs.find((n) => n.id === e.need) ??
+        (e.unstarted && e.need ? NEEDS[e.need] : undefined);
       const mod = e.ward
         ? `${asPhenomenon(S, e.ward).blight.mod}除け`
         : need
