@@ -116,7 +116,9 @@ export type ReasonType =
   | "relief"
   | "threat"
   | "lovedNeeds"
-  | "secret";
+  | "secret"
+  | "unexplained"
+  | "suspicion";
 export interface Reason {
   type: ReasonType;
   who?: string | null;
@@ -195,6 +197,7 @@ interface EntityBase {
   protagonist?: boolean;
   lifeline?: string | null;
   sapient?: string;
+  suspects?: { who: string; info: string };
 }
 export interface Place extends EntityBase {
   kind: "place";
@@ -236,6 +239,7 @@ export interface Person extends EntityBase {
   home: string;
   props: WithProps<"alive" | "ailing" | "coin">;
   arts: string[]; // only the hero has any
+  suspects?: { who: string; info: string }; // wrongly blamed for what the info explains
   resigned?: string[];
   capsBase?: Cap[]; // unused, kept because version 1 worlds contain it
 }

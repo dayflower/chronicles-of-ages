@@ -169,6 +169,8 @@ export function frameOf(S: State, def: Definition, d: ChangeDescription) {
     case "part":
       return { obj: "旅の列を", verb: VERB.leave };
     case "reconcile":
+      if (d.person === def.hero)
+        return { obj: `${n(d.target)}との仲を`, verb: VERB.restore };
       return {
         obj: `${n(d.target)}と${n(d.person)}の仲を`,
         verb: VERB.reconcile,
@@ -276,6 +278,8 @@ export function goalText(
     );
   if (k === "free") return say(`${n(a)}を`, V("解き放つ", 5));
   if (k === "calm") return say(`${n(a)}を`, V("抑える", 1));
+  if (k === "peace" && (!holder || holder === def.hero))
+    return say(`${n(a)}と`, V("和解する", "s"));
   if (k === "peace")
     return say(
       `${holder ? `${n(holder)}と` : ""}${n(a)}を`,
@@ -387,11 +391,19 @@ export function tieText(S: State, p: string, q: string, other: string) {
   return `${other}の${word}${strained ? `（折り合いは悪${now ? "い" : "かった"}）` : ""}`;
 }
 
-export function valueReason(S: State, v: GoalLike, holderId: string | null) {
+export function valueReason(
+  S: State,
+  def: Definition,
+  v: GoalLike,
+  holderId: string | null,
+) {
   const r = v.reasons[0],
     n = (id: string | null | undefined) => nameOf(S, id),
     holder = n(holderId);
-  const word = r?.who && holderId ? tieWord(S, r.who, holderId) : null;
+  const word =
+    r?.who && holderId && S.ents[r.who].kind === "person"
+      ? tieWord(S, r.who, holderId)
+      : null;
   if (!r) return "";
   const lines: Partial<Record<ReasonType, () => string>> = {
     kin: () => `${n(r.who)}は${holder}の${word ?? "身内"}だ`,
@@ -408,6 +420,12 @@ export function valueReason(S: State, v: GoalLike, holderId: string | null) {
     home: () => `${holder}の生まれ育った場所だ`,
     pride: () => `${holder}が誇りとしてきた役目だ`,
     grief: () => `${n(r.who)}を失った痛みが消えない`,
+    unexplained: () =>
+      S.ents[r.who as string].kind === "person"
+        ? `${word ? `${holder}の${word}の` : ""}${n(r.who)}がなぜ命を落としたのか、${word ? "" : `${holder}は`}今も分かっていない`
+        : `${n(r.who)}がどうして失われたのか、${holder}は今も知らない`,
+    suspicion: () =>
+      `${n(r.who)}は、${eventNoun(S, def.past.find((x) => x.id === r.deed) as PastChange)}を${holder}のせいだと思い込んでいる`,
   };
   return lines[r.type]?.() ?? "";
 }

@@ -30,6 +30,7 @@ import {
 import {
   alive,
   asFacility,
+  asInfo,
   asItem,
   asPerson,
   asPhenomenon,
@@ -806,11 +807,19 @@ export function obstructRemedy(
         target: via,
         ops: (c) => [{ op: "move", type: "ownedBy", from: via, to: c }],
       });
-    const site = provider
-      ? siteOfPlace(S, provider)
-      : via && S.ents[via]
-        ? siteOfPlace(S, via)
-        : siteOfPlace(S, s.target);
+    const witness =
+      s.kind === "learn"
+        ? to(S, "knows", s.target).find(
+            (y) => alive(S, y.from) && asInfo(S, s.target).disgraces !== y.from,
+          )?.from
+        : null;
+    const site = witness
+      ? siteOfPlace(S, witness)
+      : provider
+        ? siteOfPlace(S, provider)
+        : via && S.ents[via]
+          ? siteOfPlace(S, via)
+          : siteOfPlace(S, s.target);
     if (site && S.ents[site]?.kind === "place")
       for (const x of cutEdges(S, site))
         if (x.far.includes(siteFrom)) {

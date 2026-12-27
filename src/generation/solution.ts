@@ -42,6 +42,7 @@ import {
   siteOfPlace,
   to,
 } from "./support.ts";
+import { causeInfo, soughtBy } from "./wishes.ts";
 
 const reachableFrom = (S: State, start: string) =>
   ofKind(S, "place").filter((p) => {
@@ -347,7 +348,8 @@ const opsFor = ({ cap, target }: { cap: string; target: string }): Op[] =>
 export function placeKnowledge(b: Builder) {
   const S = b.S,
     r = b.rng("knowledge"),
-    hero = b.def.hero;
+    hero = b.def.hero,
+    sought = new Set(soughtBy(S, hero)); // placeWitnesses has decided who knows these
   const near = reachableFrom(S, siteOfPlace(S, hero));
   const others = ofKind(S, "person").filter((p) => alive(S, p) && p !== hero);
   const spread = (info: string, avoid: string[], preferred: string[] = []) => {
@@ -368,24 +370,13 @@ export function placeKnowledge(b: Builder) {
   for (const h of b.def.past.filter((x) => x.valueId)) {
     const targetSite = siteOf(S, h.route ?? h.target);
     if (h.actor) {
-      const cause = b.add(
-        "info",
-        {
-          tags: ["cause"],
-          fact: "cause",
-          change: h.id,
-          disgraces:
-            ["break", "take", "usurp", "confine"].includes(h.kind) && !h.public
-              ? h.actor
-              : null,
-          props: { discovered: false, public: h.public, evidence: false },
-        },
-        "knowledge",
-        { parents: [h.actor] },
-      );
-      b.link("knows", h.actor, cause);
-      if (!h.public) {
-        spread(cause, [h.actor], [h.victim]);
+      const cause = causeInfo(b, h) as string;
+      if (!h.public && !sought.has(cause)) {
+        // Whoever blames the wrong person does not know better.
+        const misled = others.filter(
+          (p) => asPerson(S, p).suspects?.info === cause,
+        );
+        spread(cause, [h.actor, ...misled], [h.victim]);
         if (targetSite && r.chance(0.7)) b.link("at", cause, targetSite);
       }
       const motive = b.add(
@@ -422,10 +413,13 @@ export function placeKnowledge(b: Builder) {
   }
   for (const n of ofKind(S, "info"))
     if (asInfo(S, n).fact === "deed") {
-      spread(n, [
-        (b.def.past.find((h) => h.id === asInfo(S, n).change) as PastChange)
-          .actor as string,
-      ]);
+      const h = b.def.past.find(
+        (x) => x.id === asInfo(S, n).change,
+      ) as PastChange;
+      const asking = others.filter((p) =>
+        asPerson(S, p).values.some((v) => v.kind === "truth" && v.about === n),
+      );
+      if (!sought.has(n)) spread(n, [h.actor as string, ...asking]);
       const hidden = Object.values(S.ents).find((e) => e.hides === n);
       if (hidden && hidden.kind !== "item")
         b.link("at", n, siteOf(S, hidden.id) as string);

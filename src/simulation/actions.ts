@@ -977,9 +977,18 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
       });
     }
   }
+  const wronged =
+    free &&
+    e.suspects &&
+    (e.suspects.who === hero || ctx.seen.has(e.suspects.who)) && // strangers go unnamed
+    feels(S, q, e.suspects.who) < 20
+      ? e.suspects
+      : null;
+  if (wronged) talk.push(...clearSuspicion(ctx, q, wronged));
   for (const i of ofKind(S, "info"))
     if (
       known(S, i) &&
+      i !== wronged?.info && // told together with the plea to make up
       !prop(S, i, "public") &&
       ["cause", "deed"].includes(asInfo(S, i).fact) &&
       !has(S, "knows", q, i) &&
@@ -1377,6 +1386,70 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
       20,
     );
 }
+// Ways to make up with somebody who blames the wrong person: the truth, what they lost, or amends.
+function clearSuspicion(
+  { S, def }: Context,
+  q: string,
+  { who, info }: { who: string; info: string },
+): ActionDraft[] {
+  const hero = def.hero,
+    name = nameOf(S, q),
+    own = who === hero;
+  if (!alive(S, who)) return [];
+  const h = def.past.find((x) => x.id === asInfo(S, info).change),
+    lost = asPerson(S, q).values.find((v) => v.id === h?.valueId),
+    settled = Boolean(lost && evaluate(S, lost.desired)),
+    now = feels(S, q, who),
+    event = h ? eventNoun(S, h) : "";
+  const base = {
+    kind: "reconcile" as const,
+    target: q,
+    person: who,
+    delta: { kind: "reconcile" as const, target: q, person: who },
+    effects: [`${name}が${nameOf(S, who)}を許す`],
+    notes: [],
+  };
+  const forgive: Op = { op: "feel", from: q, to: who, delta: 25 - now };
+  const plea = own ? "疑いを解く" : `${nameOf(S, who)}への疑いを解く`;
+  const out: ActionDraft[] = [];
+  if (known(S, info))
+    out.push({
+      ...base,
+      ops: [
+        ...(has(S, "knows", q, info)
+          ? []
+          : [{ op: "link", type: "knows", from: q, to: info } as Op]),
+        forgive,
+        ...(h?.actor && h.actor !== q
+          ? [{ op: "feel", from: q, to: h.actor, delta: -40 } as Op]
+          : []),
+      ],
+      means: { type: "direct" },
+      label: `${name}に${infoTopic(S, def, info)}を伝え、${plea}`,
+    });
+  else if (settled)
+    out.push({
+      ...base,
+      ops: [forgive],
+      means: { type: "direct" },
+      label: `もう済んだことだと${name}に語りかけ、${own ? "和解する" : `${nameOf(S, who)}との和解を勧める`}`,
+    });
+  if (own && !known(S, info)) {
+    const o = cheapestOffer(S, def, q, Math.round((25 - now) * 1.2)),
+      act = `${event}を詫び、${name}と和解する`;
+    out.push({
+      ...base,
+      ops: [...o.ops, forgive],
+      means: { type: "bargain", with: q },
+      consent: q,
+      label: o.unaffordable ? act : `${o.text}、${act}`,
+      notes: ["身に覚えのない罪を、自分のこととして背負う"],
+      ...termsOf(o, act),
+      ...(o.unaffordable ? { disabled: `${name}は${o.text}を求めている` } : {}),
+    });
+  }
+  return out;
+}
 function remoteJobs(S: State, seen: Set<string>) {
   // visible troubles that an ability could settle
   const goals = [...seen]
@@ -1492,6 +1565,12 @@ function talkText(S: State, def: Definition, q: string, like: number) {
       : like <= -30
         ? `${name}は険しい目を向けてくる。`
         : `${name}がこちらに気づいた。`;
+  if (e.suspects?.who === def.hero && like < 20) {
+    const h = def.past.find(
+      (x) => x.id === asInfo(S, e.suspects?.info as string).change,
+    );
+    if (h) return `${mood}「${eventNoun(S, h)}は、おまえのせいだ」`;
+  }
   return worry && like > -30
     ? `${mood}「${worry.kind === "home" ? `故郷の${nameOf(S, worry.about)}へ帰りたい` : goalText(S, def, worry, null, "want")}。それが願いだ」`
     : mood;

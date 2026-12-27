@@ -271,7 +271,7 @@ function fieldModel(ses: Session, def: Definition, events: Subject[]) {
         v,
         v.kind === "relic" || v.kind === "office" ? hero : null,
       ),
-      why: valueReason(S, v, hero),
+      why: valueReason(S, def, v, hero),
     })),
     chronicle: chronicle(ses, def),
     endings: endingViews(ses, def, here, seen),
@@ -778,7 +778,7 @@ function endingViews(
         satisfied: e.satisfied,
         born: Boolean(e.bornFrom),
         lost: e.lost ? lostText(S, e.lost) : null,
-        reasons: e.goals.map((g) => sentence(goalReason(S, g))),
+        reasons: e.goals.map((g) => sentence(goalReason(S, def, g))),
         leaves: leaves.map((x) => ({
           ok: Boolean(evaluate(S, x)),
           text: hidden(x) ? "まだ見ぬ何かが整っている" : leafText(S, def, x),
@@ -794,10 +794,10 @@ const lostText = (S: State, l: Impossibility) =>
     gone: `${nameOf(S, l.id)}は失われた`,
     exposed: "すでに知れ渡ってしまった",
   })[l.why];
-function goalReason(S: State, g: Goal) {
+function goalReason(S: State, def: Definition, g: Goal) {
   const h = nameOf(S, g.holder),
     r = g.reasons[0];
-  const base = valueReason(S, g, g.holder);
+  const base = valueReason(S, def, g, g.holder);
   if (base) return base.replace(/。$/, "");
   if (!r) return `${h}がそれを望んでいる`;
   const lines: Partial<Record<ReasonType, string>> = {
@@ -883,9 +883,12 @@ function introText(ses: Session, def: Definition) {
     hero = def.hero,
     H = asPerson(S, hero),
     n = (id: string | null | undefined) => nameOf(S, id);
-  const v = H.values
+  const open = H.values
     .filter((x) => !evaluate(S, x.desired))
-    .sort((a, b) => b.importance - a.importance)[0];
+    .sort((a, b) => b.importance - a.importance);
+  // The story opens on the wish that the main ending is about.
+  const main = ses.endings.find((e) => e.type === "own")?.goals[0].valueId;
+  const v = open.find((x) => x.id === main) ?? open[0];
   const lines = [
     `${n(placeOf(S, hero))}。${H.roleWord}の${H.name}は、足を止めた。`,
   ];
@@ -893,9 +896,12 @@ function introText(ses: Session, def: Definition) {
     const T = S.ents[v.about];
     const states: Partial<Record<EntityKind, string>> = {
         facility: `${T?.name}が止まってしまった。`,
-        person: one(S, "confinedIn", v.about)
-          ? `${T?.name}が捕らわれている。`
-          : `${T?.name}の体が日ごとに弱っている。`,
+        person:
+          v.kind === "peace"
+            ? `${T?.name}は、もう口をきこうともしない。`
+            : one(S, "confinedIn", v.about)
+              ? `${T?.name}が捕らわれている。`
+              : `${T?.name}の体が日ごとに弱っている。`,
         item: `${T?.name}が手元から消えた。`,
         office: `${T?.name}の座を追われた。`,
         place: `故郷の${T?.name}へ帰る道が断たれている。`,
@@ -904,7 +910,7 @@ function introText(ses: Session, def: Definition) {
       state = T ? (states[T.kind] ?? "") : "";
     lines.push(
       state,
-      valueReason(S, v, hero) ? `${valueReason(S, v, hero)}。` : "",
+      valueReason(S, def, v, hero) ? `${valueReason(S, def, v, hero)}。` : "",
       `${goalText(S, def, v, null)}手立てを、探さなければならない。`,
     );
   }

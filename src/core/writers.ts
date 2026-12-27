@@ -26,6 +26,7 @@ import {
 import {
   alive,
   asFacility,
+  asInfo,
   asRoute,
   asSource,
   controllerPerson,
@@ -221,9 +222,10 @@ export function writers(S: State, e: Expr): Writer[] {
   }
   if (a[0] === "known" && !neg) {
     const id = a[1];
+    const knowers = to(S, "knows", id).filter((r) => alive(S, r.from)),
+      willing = knowers.filter((r) => asInfo(S, id).disgraces !== r.from);
     const near = [
-      ...to(S, "knows", id)
-        .filter((r) => alive(S, r.from))
+      ...(willing.length ? willing : knowers) // nobody volunteers their own disgrace
         .map((r) => placeOf(S, r.from)),
       one(S, "at", id),
     ].filter((x) => x !== null);
@@ -251,11 +253,18 @@ export function writers(S: State, e: Expr): Writer[] {
   }
   if (a[0] === "gte" && a[1][0] === "relval" && !neg) {
     const [, type, p, q] = a[1] as ["relval", RelationType, string, string];
+    const { suspects } = ent(S, p);
     return type === "feels"
       ? [
-          delta(S, "reconcile", null, p, [
-            { op: "feel", from: p, to: q, delta: 60 },
-          ]),
+          delta(
+            S,
+            "reconcile",
+            null,
+            p,
+            [{ op: "feel", from: p, to: q, delta: 60 }],
+            suspects?.who === q ? [["known", suspects.info]] : [],
+            { person: q },
+          ),
         ]
       : [];
   }

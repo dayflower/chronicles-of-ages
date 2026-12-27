@@ -225,6 +225,8 @@ export function endingCandidates(S: State, def: Definition, hero: string) {
   });
 }
 export const causeOf = (S: State, def: Definition, v: Value) => {
+  const { type, deed } = v.reasons[0];
+  if (["unexplained", "suspicion"].includes(type) && deed) return deed;
   const hit =
     def.past.find((h) => h.valueId === v.id) ??
     def.past.find(

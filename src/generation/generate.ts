@@ -47,6 +47,7 @@ import {
   placeKnowledge,
 } from "./solution.ts";
 import { buildFunctions, buildPeople, buildPlaces } from "./structure.ts";
+import { buildWishes, placeWitnesses, witnesses } from "./wishes.ts";
 
 export const CANDIDATES = 8;
 const REPAIRS = 3;
@@ -56,6 +57,10 @@ function discovery(b: Builder) {
   const S = b.S,
     infos = ofKind(S, "info");
   for (const e of b.def.endings) {
+    if (e.type === "own" && ["truth", "peace"].includes(e.goals[0].kind)) {
+      e.discoverWhen = ["const", true]; // the open question itself is no secret to whoever asks it
+      continue;
+    }
     const h = b.def.past.find((x) => x.id === e.cause);
     const find = (fact: Fact) =>
       infos.find(
@@ -85,7 +90,9 @@ export function buildCandidate(
   buildFunctions(b);
   buildPeople(b);
   buildProblems(b);
+  buildWishes(b);
   chooseHero(b);
+  placeWitnesses(b);
   addBypass(b);
   ensureEndings(b);
   deepen(b);
@@ -137,7 +144,11 @@ function openingPlace(b: Builder) {
       "later additions broke the way to the main ending",
     );
   const siteOfStep = (s: PlanStep) =>
-    [s.target, s.who ?? s.via]
+    // facts have no place of their own: they are where somebody will speak of them
+    (["learn", "publish"].includes(s.kind)
+      ? witnesses(S, s.target).slice(0, 1)
+      : [s.target, s.who ?? s.via]
+    )
       .filter((id) => id !== null)
       .filter(
         (id) => S.ents[id] && one(S, "ownedBy", id) !== hero && id !== hero,
@@ -188,8 +199,9 @@ function subtitle(b: Builder) {
   const x = ofKind(S, "phenomenon").find(
     (p) => asPhenomenon(S, p).props.strength > 0,
   );
+  const about = v?.kind === "truth" ? v.reasons[0].who : v?.about;
   const a =
-    (v && S.ents[v.about]?.name) ?? S.ents[asPerson(S, b.def.hero).home].name;
+    (about && S.ents[about]?.name) || S.ents[asPerson(S, b.def.hero).home].name;
   return x && !a.includes(S.ents[x].name)
     ? `${a}と${S.ents[x].name}`
     : `${a}をめぐる記`;

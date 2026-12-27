@@ -241,7 +241,7 @@ test("the story opens on an event that states the reason to move", () => {
   }
 });
 test("one world, two choices, two futures", () => {
-  for (const w of [2, 4]) {
+  for (const w of [4, 12]) {
     const d = world(w),
       futures = new Set();
     for (const k of ["p", "q", "r", "s"]) {

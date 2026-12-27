@@ -27,7 +27,7 @@ import {
 import { arrange, seat, wordSpot } from "../src/presentation/relations.ts";
 import { project } from "../src/simulation/project.ts";
 import { start } from "../src/simulation/session.ts";
-import type { State, TieKind } from "../src/types.ts";
+import type { Definition, State, TieKind } from "../src/types.ts";
 import { fixture, world } from "./helpers.ts";
 
 // Only the stages that ties depend on, so that many casts can be checked quickly.
@@ -150,6 +150,7 @@ test("ties read from the right side", () => {
   const reason = (type: "kin" | "bond", who: string, holder: string) =>
     valueReason(
       S,
+      { past: [] } as unknown as Definition,
       { kind: "loved", about: who, reasons: [{ type, who }] },
       holder,
     );
