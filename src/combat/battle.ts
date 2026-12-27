@@ -128,13 +128,15 @@ function applyEffect(
         if (s.effect === "might") n += s.amount;
         if (s.effect === "weaken") n = Math.max(0, n - s.amount);
       }
-    const lost = hurt(def, b, who, n, true);
+    const guard = b[who].block,
+      lost = hurt(def, b, who, n, true);
     note(b, {
       side: me,
       label,
       op: "damage",
       n: lost,
-      blocked: Math.max(0, n - lost),
+      // Not n - lost, which would miss what being exposed adds.
+      blocked: guard - b[who].block,
     });
   } else if (e.op === "block") b[who].block += e.fixedAmount;
   else if (e.op === "heal")
