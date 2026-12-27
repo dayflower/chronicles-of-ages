@@ -233,6 +233,9 @@ test("the word of a tie steps aside for a name, or reports that it cannot", () =
   assert.equal(wordSpot(a, c, b, 2, [wall], 200), null);
 });
 
+// A beast is named in the account of a death, but has no place among people.
+const byBeast = (d: Definition, actor: string | null) =>
+  actor !== null && d.initial.ents[actor].kind === "creature";
 test("everyone appears once the world is laid open, and not before", () => {
   // Seeds 38 and 79 hold the most ties and the most people.
   for (const seed of [2, 8, 38, 79]) {
@@ -267,7 +270,9 @@ test("everyone appears once the world is laid open, and not before", () => {
     assert.deepEqual(
       lines("slain"),
       d.past
-        .filter((h) => h.kind === "slay" && dead(h.target))
+        .filter(
+          (h) => h.kind === "slay" && dead(h.target) && !byBeast(d, h.actor),
+        )
         .map((h) => `${h.actor} ${h.target}`),
     );
     assert.deepEqual(
@@ -314,7 +319,7 @@ test("the long dead appear only as far as known records tell", () => {
         // The deed alone must not hint at who bears a grudge for it.
         assert.deepEqual(
           bonds.map((b) => [b.a, b.kind]),
-          [[h.actor, "slain"]],
+          byBeast(d, h.actor) ? [] : [[h.actor, "slain"]],
         );
       } else if (e.fact === "motive" && h?.reason.type === "vengeance") {
         kinds.add("motive");

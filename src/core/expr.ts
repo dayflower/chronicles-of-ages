@@ -194,6 +194,7 @@ export const facilityNeeds = (S: State, id: string) => {
   return and(
     eq(id, "broken", false),
     eq(id, "sealed", false),
+    eq(id, "beset", false),
     ...(req ? [req] : []),
   );
 };

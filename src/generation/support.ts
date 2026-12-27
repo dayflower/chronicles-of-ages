@@ -9,6 +9,7 @@ export {
   asPhenomenon,
   asRoute,
   asSource,
+  besetBy,
   controllerPerson,
   ent,
   feels,
@@ -21,7 +22,9 @@ export {
   otherEnd,
   placeOf,
   prop,
+  prowls,
   routesAt,
   siteOfPlace,
   to,
+  whereaboutsOf,
 } from "../core/state.ts";

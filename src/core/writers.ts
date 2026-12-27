@@ -21,18 +21,24 @@ import {
   facilityNeeds,
   members,
   not,
+  or,
   parts,
+  rel,
 } from "./expr.ts";
 import {
   alive,
+  asCreature,
   asFacility,
   asInfo,
+  asItem,
   asRoute,
   asSource,
+  besetBy,
   controllerPerson,
   ent,
   findPath,
   from,
+  isEntrusted,
   ofKind,
   one,
   placeOf,
@@ -40,6 +46,7 @@ import {
   routeBlockers,
   siteOfPlace,
   to,
+  whereaboutsOf,
 } from "./state.ts";
 
 export const calm = (x: Term): Expr => [
@@ -47,6 +54,11 @@ export const calm = (x: Term): Expr => [
   ["prop", x, "strength"],
   ["const", 1],
 ];
+// A beast that no longer troubles anybody, whichever way that came about.
+export const away = (x: Term): Expr =>
+  or(eq(x, "alive", false), eq(x, "left", true));
+const cleared = (S: State, blocker: string) =>
+  ent(S, blocker).kind === "creature" ? away(blocker) : calm(blocker);
 export const subst = <T>(e: T, name: string, id: string): T =>
   Array.isArray(e)
     ? ((e[0] === "var" && e[1] === name
@@ -95,6 +107,12 @@ export function capHolders(S: State, op: string, target: string) {
       );
       if (c) out.push({ who: null, via: i, cap: c });
     }
+  // Whoever set a beast loose can call it back, which is nobody else's business to know.
+  const T = ent(S, target);
+  if (op === "leash" && T.kind === "creature" && T.plight === "loosed") {
+    const who = T.cause as string;
+    if (alive(S, who)) out.push({ who, via: who, cap: { op, natural: true } });
+  }
   if (AUTHORITY.includes(op)) {
     const c = controllerPerson(S, target);
     if (c)
@@ -157,6 +175,73 @@ const ownerFree = (S: State, item: string): Expr[] => {
 const isStaffable = (S: State, p: string) =>
   alive(S, p) && !ent(S, p).protagonist;
 
+// Something to eat that the hero has or could come by, nearest at hand first.
+export function foodFor(S: State, hero: string | undefined) {
+  const rank = (i: string) => {
+    const owner = one(S, "ownedBy", i);
+    return owner === hero ? 0 : owner ? 2 : 1;
+  };
+  return ofKind(S, "item")
+    .filter(
+      (i) =>
+        asItem(S, i).role === "goods" &&
+        ent(S, i).tags.includes("life") &&
+        !isEntrusted(S, i),
+    )
+    .sort((a, b) => rank(a) - rank(b))[0];
+}
+// Nobody can seek out a beast without knowing where it hides.
+const tracked = (S: State, id: string): Expr[] => {
+  const info = whereaboutsOf(S, id);
+  return info ? [["known", info]] : [];
+};
+const slayBeast = (S: State, id: string) =>
+  ["force", ...(capHolders(S, "hunt", id).length ? ["hunt"] : [])].map((cap) =>
+    delta(S, "slay", cap, id, [setOp(id, "alive", false)], tracked(S, id)),
+  );
+// Ways to make a beast leave: whatever fits its plight, or a gift for calming.
+function sendAway(S: State, id: string): Writer[] {
+  const { plight, cause } = asCreature(S, id),
+    leave = setOp(id, "left", true),
+    out: Writer[] = [];
+  if (plight === "driven" && cause) out.push({ expand: calm(cause) });
+  if (plight === "loosed" && cause) {
+    const told = ofKind(S, "info").find((i) => {
+      const e = asInfo(S, i);
+      return e.fact === "cause" && e.beast === id;
+    });
+    out.push(
+      delta(S, "recall", "leash", id, [leave], told ? [["known", told]] : [], {
+        site: null,
+      }),
+    );
+  }
+  if (plight === "hungry") {
+    const hero = ofKind(S, "person").find((p) => ent(S, p).protagonist),
+      food = foodFor(S, hero);
+    if (hero && food)
+      out.push(
+        delta(
+          S,
+          "feed",
+          null,
+          id,
+          [leave, { op: "retire", id: food }],
+          [
+            ...tracked(S, id),
+            ...(one(S, "ownedBy", food) === hero
+              ? []
+              : [rel("ownedBy", food, hero)]),
+          ],
+        ),
+      );
+    if (cause) out.push({ expand: eq(cause, "working", true) });
+  }
+  if (capHolders(S, "calm", id).length)
+    out.push(delta(S, "soothe", "calm", id, [leave], tracked(S, id)));
+  return out;
+}
+
 // Goals never contain bound variables here: quantifiers are expanded by subst first.
 export function writers(S: State, e: Expr): Writer[] {
   if (e[0] === "gte" && e[1][0] === "prop" && e[1][2] === "capacity") {
@@ -211,6 +296,11 @@ export function writers(S: State, e: Expr): Writer[] {
         delta(S, "heal", "heal", id, [setOp(id, "treated", true)]),
         ...(life ? [{ expand: eq(life, "working", true) }] : []),
       ];
+    if (key === "alive" && !want && ent(S, id).kind === "creature")
+      return slayBeast(S, id);
+    if (key === "left" && want) return sendAway(S, id);
+    if (key === "beset" && !want)
+      return [{ expand: and(...besetBy(S, id).map((x) => cleared(S, x))) }];
     if (key === "alive" && !want)
       return [delta(S, "slay", "force", id, [setOp(id, key, false)])];
     if (key === "public" && want)
@@ -286,7 +376,9 @@ export function writers(S: State, e: Expr): Writer[] {
         expand: and(
           ...path.blocked.flatMap((r) =>
             routeBlockers(S, r).map((b) =>
-              b.why === "phenomenon" ? calm(b.id) : eq(r, b.why, false),
+              b.why === "broken" || b.why === "sealed"
+                ? eq(r, b.why, false)
+                : cleared(S, b.id),
             ),
           ),
         ),

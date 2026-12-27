@@ -23,6 +23,7 @@ import type {
 } from "../types.ts";
 import {
   alive,
+  asCreature,
   asInfo,
   asPerson,
   ent,
@@ -99,6 +100,26 @@ export function endingCandidates(S: State, def: Definition, hero: string) {
     out.push(
       endingFrom(S, [{ p: hero, v }], "own", { cause: causeOf(S, def, v) }),
     );
+  // A beast that somebody set loose leaves the choice between the beast and whoever is to blame.
+  for (const v of mine.filter((x) => x.kind === "avenge")) {
+    const { plight, cause } = asCreature(S, v.about),
+      info = ofKind(S, "info").find((n) => asInfo(S, n).beast === v.about);
+    if (plight !== "loosed" || !cause || !info || prop(S, info, "public"))
+      continue;
+    const truth: Value = {
+      id: `tr:${v.id}`,
+      kind: "truth",
+      desired: eq(info, "public", true),
+      importance: v.importance,
+      reasons: [{ type: "justice", who: cause }],
+      about: info,
+    };
+    out.push(
+      endingFrom(S, [{ p: hero, v: truth }], "truth", {
+        cause: asInfo(S, info).change ?? null,
+      }),
+    );
+  }
   if (mine.length > 1 && mine[0].about !== mine[1].about)
     out.push(
       endingFrom(
@@ -226,7 +247,7 @@ export function endingCandidates(S: State, def: Definition, hero: string) {
 }
 export const causeOf = (S: State, def: Definition, v: Value) => {
   const { type, deed } = v.reasons[0];
-  if (["unexplained", "suspicion"].includes(type) && deed) return deed;
+  if (["unexplained", "suspicion", "slain"].includes(type) && deed) return deed;
   const hit =
     def.past.find((h) => h.valueId === v.id) ??
     def.past.find(

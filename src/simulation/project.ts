@@ -5,10 +5,12 @@ import { upgraded } from "../combat/cards.ts";
 import { conjuncts, evaluate } from "../core/expr.ts";
 import {
   alive,
+  asCreature,
   asInfo,
   asItem,
   asPerson,
   asRoute,
+  besetBy,
   ent,
   feels,
   from,
@@ -147,6 +149,7 @@ const KIND: Partial<Record<EntityKind, string>> = {
   facility: "施設",
   route: "道",
   phenomenon: "異変",
+  creature: "獣",
 };
 function thingView(ses: Session, def: Definition, s: Subject) {
   const S = ses.S,
@@ -439,7 +442,7 @@ function departedViews(S: State, def: Definition, scope: Scope) {
             sentence(`${nameOf(S, m)}は、その死を恨みに思っていた`),
           ),
         ].join(""),
-        killer: h.actor,
+        killer: h.actor && ent(S, h.actor).kind === "person" ? h.actor : null,
         mourners,
       },
     ];
@@ -510,6 +513,7 @@ function exits(ses: Session, here: string, seen: Set<string>) {
               broken: "壊れていて渡れない",
               sealed: "閉ざされている",
               phenomenon: `${nameOf(S, w.id)}に覆われている`,
+              beast: `${nameOf(S, w.id)}が出るため通れない`,
             })[w.why],
         );
       const back = routesAt(S, b).includes(r);
@@ -794,11 +798,18 @@ function endingViews(
     .filter((e) => e.discovered)
     .map((e) => {
       const leaves = conjuncts(e.condition).filter(
-        (x) => !(x[0] === "eq" && x[1][0] === "prop" && x[1][2] === "alive"),
+        // That somebody lives goes without saying, but a death that is wished for does not.
+        (x) =>
+          !(
+            x[0] === "eq" &&
+            x[1][0] === "prop" &&
+            x[1][2] === "alive" &&
+            x[2][1]
+          ),
       );
       const hidden = (x: Expr) =>
         JSON.stringify(x)
-          .match(/"((?:pe|fc|so|it|of|ph|rt)\d+)"/g)
+          .match(/"((?:pe|fc|so|it|of|ph|rt|cr)\d+)"/g)
           ?.some(
             (q) => !seen.has(q.slice(1, -1)) && q.slice(1, -1) !== def.hero,
           );
@@ -822,6 +833,7 @@ const lostText = (S: State, l: Impossibility) =>
   ({
     dead: `${nameOf(S, l.id)}はもうこの世にいない`,
     gone: `${nameOf(S, l.id)}は失われた`,
+    left: `${nameOf(S, l.id)}は去り、もう討つことはできない`,
     exposed: "すでに知れ渡ってしまった",
   })[l.why];
 function goalReason(S: State, def: Definition, g: Goal) {
@@ -885,7 +897,7 @@ function personView(ses: Session, def: Definition, s: Subject) {
       s.situations.filter((e) => topics.includes(e.topic)),
     acts = (list: Situation[]) =>
       list.flatMap((e) => e.actions.map((a) => actionView(ses, def, a)));
-  const troubles = of("matter", "conflict"),
+  const troubles = of("matter", "beast", "conflict"),
     goods = new Map<string, Action[]>();
   for (const a of of("trade").flatMap((e) => e.actions))
     goods.set(a.target, [...(goods.get(a.target) ?? []), a]);
@@ -954,7 +966,8 @@ function introText(ses: Session, def: Definition) {
       held = keepersOf(S, v)[0],
       whereabouts = held
         ? `${n(placeOf(S, held.keeper))}の${n(held.keeper)}`
-        : "";
+        : "",
+      raider = besetBy(S, v.about).find((x) => ses.seen.includes(x));
     const states: Partial<Record<EntityKind, string>> = {
         facility:
           v.kind === "founding"
@@ -963,7 +976,10 @@ function introText(ses: Session, def: Definition) {
                 ? `${T?.name}は、まだ一度も動いたことがない。`
                 : facilityState(ses, def, v.about, placeOf(S, hero) ?? "")) +
               (held ? `${n(held.of)}は今、${whereabouts}の手にある。` : "")
-            : `${T?.name}が止まってしまった。`,
+            : raider
+              ? `${T?.name}が、${n(raider)}に荒らされて止まってしまった。`
+              : `${T?.name}が止まってしまった。`,
+        creature: `${T?.name}は、今もどこかに潜んでいる。`,
         person:
           v.kind === "peace"
             ? `${T?.name}は、もう口をきこうともしない。`
@@ -1126,6 +1142,8 @@ function outcomeLines(ses: Session, def: Definition, c: Change) {
             ? `${n}が強まった`
             : `${n}が弱まった`,
         );
+      if (key === "left") out.push(`${n}は去っていった`);
+      if (key === "beset" && !d.after) out.push(`${n}が荒らされなくなった`);
       if (key === "alive" && c.kind !== "slay") out.push(`${n}が命を落とした`);
     }
     if (key === "discovered" && d.after) out.push(infoText(S, def, id));
@@ -1209,6 +1227,10 @@ function battleView(ses: Session, def: Definition, b: Battle) {
     foe: {
       ...b.foe,
       name: b.enemy.name,
+      quarry: Boolean(
+        S.ents[b.enemy.id].kind === "creature" &&
+          asCreature(S, b.enemy.id).plight,
+      ), // beaten for good, not just driven off
       look: lookOf(S, b.enemy.id),
       marks: marks("foe"),
       weakened: b.enemy.weakened || b.enemy.ailing,

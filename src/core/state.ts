@@ -55,7 +55,10 @@ export const RELATIONS: Record<RelationType, RelationSpec> = {
   staffs: { single: true, from: ["person"], to: ["facility"] },
   accompanies: { single: true, from: ["person"], to: ["person"] },
   supplies: { from: ["source"], to: ["facility"] },
-  blocks: { from: ["phenomenon"], to: ["route"] },
+  blocks: {
+    from: ["phenomenon", "creature"],
+    to: ["route", "facility", "source"],
+  },
   feels: { from: ["person"], to: ["person"] },
   kin: { from: ["person"], to: ["person"] },
   memberOf: { from: ["person"], to: ["faction"] },
@@ -199,14 +202,30 @@ export const controllerPerson = (S: State, id: string) => {
 
 export const activePhenomenon = (S: State, id: string) =>
   !S.ents[id].gone && (S.ents[id].props.strength ?? 0) >= 1;
+// A beast is around until it is slain or has left. Both stay on record, unlike a creature of the road.
+export const prowls = (S: State, id: string) =>
+  alive(S, id) && !S.ents[id].props.left;
+// What makes a route, facility or source unusable at the moment.
+export const besetBy = (S: State, id: string) =>
+  to(S, "blocks", id)
+    .map((r) => r.from)
+    .filter((x) =>
+      S.ents[x].kind === "creature" ? prowls(S, x) : activePhenomenon(S, x),
+    );
+// The fact that tells where somebody or something is to be found.
+export const whereaboutsOf = (S: State, id: string) =>
+  ofKind(S, "info").find((i) => asInfo(S, i).whom === id);
 export function routeBlockers(S: State, id: string) {
   const r = S.ents[id],
-    out: { why: "broken" | "sealed" | "phenomenon"; id: string }[] = [];
+    out: { why: "broken" | "sealed" | "phenomenon" | "beast"; id: string }[] =
+      [];
   if (r.props.broken) out.push({ why: "broken", id });
   if (r.props.sealed) out.push({ why: "sealed", id });
-  for (const b of to(S, "blocks", id))
-    if (activePhenomenon(S, b.from))
-      out.push({ why: "phenomenon", id: b.from });
+  for (const b of besetBy(S, id))
+    out.push({
+      why: S.ents[b].kind === "creature" ? "beast" : "phenomenon",
+      id: b,
+    });
   return out;
 }
 export const passable = (S: State, id: string) =>
@@ -313,6 +332,11 @@ export function applyOp(S: State, op: Op, log: Diff[]): void {
       if (!e || e.gone) throw new OpError(`set on missing ${op.id}`);
       if (op.key === "alive" && op.value === true && e.props.alive === false)
         throw new OpError("no revival");
+      if (
+        (op.key === "left" && op.value === true && !e.props.alive) ||
+        (op.key === "alive" && op.value === false && e.props.left)
+      )
+        throw new OpError("no longer around");
       putProp(S, op.id, op.key, op.value, log);
       return;
     }

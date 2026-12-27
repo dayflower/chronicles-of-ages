@@ -1,7 +1,7 @@
 // Entry point of world generation: up to eight independent candidates, fixed thresholds, explicit failure.
 
 import { combatScale, makeCards, makeStatuses } from "../combat/cards.ts";
-import { evaluate, or } from "../core/expr.ts";
+import { eq, evaluate, or } from "../core/expr.ts";
 import { hypothetical } from "../core/physics.ts";
 import { newBudget, solve } from "../core/regress.ts";
 import { derive, stream } from "../core/rng.ts";
@@ -30,10 +30,12 @@ import type {
   GenerationResult,
   PlanStep,
 } from "../types.ts";
+import { eventBeasts } from "./beasts.ts";
 import { Builder, GenerationFailure } from "./builder.ts";
 import { buildProblems } from "./conflict.ts";
 import { layout, look, nameWorld } from "./dress.ts";
 import { makeFrame } from "./frame.ts";
+import { settleBeasts, wishForVengeance } from "./hunts.ts";
 import { assignIdentity } from "./identity.ts";
 import { MINIMUM, scoreWorld, validateWorld } from "./quality.ts";
 import {
@@ -45,6 +47,7 @@ import {
   deepen,
   ensureEndings,
   loseItem,
+  offerMercy,
   placeKnowledge,
 } from "./solution.ts";
 import { buildFunctions, buildPeople, buildPlaces } from "./structure.ts";
@@ -92,10 +95,13 @@ export function buildCandidate(
   buildPeople(b);
   buildProblems(b);
   buildWishes(b);
+  wishForVengeance(b);
   chooseHero(b);
+  settleBeasts(b);
   placeWitnesses(b);
   addBypass(b);
   ensureEndings(b);
+  offerMercy(b);
   deepen(b);
   addGrowth(b);
   placeKnowledge(b);
@@ -155,6 +161,7 @@ function openingPlace(b: Builder) {
         (id) => S.ents[id] && one(S, "ownedBy", id) !== hero && id !== hero,
       )
       .map((id) => siteOf(S, id));
+  const lairs = eventBeasts(S).map((c) => siteOf(S, c));
   const local = (p: string) =>
     b.def.endings.some((e) =>
       e.plans.some((plan) => plan.flatMap(siteOfStep).every((x) => x === p)),
@@ -164,7 +171,13 @@ function openingPlace(b: Builder) {
   const scored = ofKind(S, "place")
     .filter((p) => {
       const x = findPath(S, home, p);
-      return x && !x.blocked.length && x.routes.length <= 3 && !local(p);
+      return (
+        x &&
+        !x.blocked.length &&
+        x.routes.length <= 3 &&
+        !local(p) &&
+        !lairs.includes(p)
+      );
     })
     .map((p) => {
       b.apply({ op: "move", type: "at", from: hero, to: p });
@@ -196,6 +209,10 @@ function openingPlace(b: Builder) {
       "an ending could be reached without a journey",
     );
   b.apply({ op: "move", type: "at", from: hero, to: scored[0].p });
+  // Checked last, since both later additions and the opening place itself can cut the way.
+  for (const c of eventBeasts(S))
+    if (!solve(S, b.def, eq(c, "left", true), newBudget()).ok)
+      throw new GenerationFailure("recheck", "a beast can only be fought");
 }
 function subtitle(b: Builder) {
   // only publicly visible trouble may appear in the subtitle

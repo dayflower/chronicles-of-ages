@@ -1623,7 +1623,7 @@ export function battleView(vm: BattleModel, on: Handlers) {
                 h(
                   "p",
                   { class: "prose" },
-                  `${b.foe.name}を退けた。傷は癒え、物語は先へ進む。`,
+                  `${b.foe.name}を${b.foe.quarry ? "討ち取った" : "退けた"}。傷は癒え、物語は先へ進む。`,
                 ),
                 h("button", { class: "primary", onclick: on.claim }, "先へ"),
               ]

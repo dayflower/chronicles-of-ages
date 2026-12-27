@@ -217,6 +217,8 @@ export function impossible(S: State, e: Expr): Impossibility | null {
       !alive(S, id)
     )
       return { why: "dead", id };
+    if (key === "alive" && e[2][1] === false && S.ents[id].props.left)
+      return { why: "left", id };
   }
   const who: Term[] =
     e[0] === "rel"

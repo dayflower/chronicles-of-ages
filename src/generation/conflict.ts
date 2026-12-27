@@ -4,7 +4,7 @@
 import { and, eq, evaluate, not, rel, satisfaction } from "../core/expr.ts";
 import { gain, hypothetical, transact } from "../core/physics.ts";
 import type { Rng } from "../core/rng.ts";
-import { calm } from "../core/writers.ts";
+import { calm, siteOf } from "../core/writers.ts";
 import { NEEDS } from "../data/semantics.ts";
 import type {
   ChangeKind,
@@ -12,6 +12,7 @@ import type {
   Op,
   PastChange,
   PlanStep,
+  Plight,
   Principle,
   PropKey,
   Reason,
@@ -19,6 +20,7 @@ import type {
   State,
   Value,
 } from "../types.ts";
+import { eventBeasts, makeBeast, plightReason } from "./beasts.ts";
 import { type Builder, GenerationFailure } from "./builder.ts";
 import {
   addBlight,
@@ -29,6 +31,7 @@ import {
 } from "./structure.ts";
 import {
   alive,
+  asCreature,
   asFacility,
   asInfo,
   asItem,
@@ -103,6 +106,8 @@ interface Violation {
   target: string;
   facility?: string;
   route?: string;
+  haunt?: string;
+  plight?: Plight; // the target is a beast, which is made only once the violation is tried
   strands?: string;
   natural?: boolean;
   only?: boolean;
@@ -122,9 +127,37 @@ type HurtValue = Pick<Value, "id" | "importance" | "reasons" | "desired">;
 // All ways the past could have broken a value.
 function violations(b: Builder, r: Rng, p: string, v: Value) {
   const S = b.S,
-    out: Violation[] = [];
+    out: Violation[] = [],
+    wild = b.rng("beasts", v.id);
+  // A beast can be set on something, or come by itself because it lost its home or its food.
+  const infest = (
+    haunt: string,
+    extra: Partial<Violation>,
+    before: Op[] = [],
+  ) => {
+    if (eventBeasts(S).length) return; // one is enough for a world
+    const natural = wild.pick<Plight>(["driven", "hungry"]);
+    for (const plight of ["loosed", natural] as const) {
+      const x: Violation = {
+        kind: "infest",
+        target: "",
+        haunt,
+        plight,
+        ...(plight === "loosed" ? {} : { natural: true, only: true }),
+        ...extra,
+        ops: () => [
+          ...before,
+          { op: "link", type: "blocks", from: x.target, to: haunt },
+        ],
+      };
+      out.push(x);
+    }
+  };
   const facility = (f: string) => {
     const F = asFacility(S, f);
+    infest(wild.pick([f, ...to(S, "supplies", f).map((x) => x.from)]), {
+      facility: f,
+    });
     out.push({
       kind: "break",
       target: f,
@@ -208,6 +241,7 @@ function violations(b: Builder, r: Rng, p: string, v: Value) {
   if (v.kind === "home" && !one(S, "staffs", p)) {
     for (const x of r.shuffle(cutEdges(S, v.about)).slice(0, 2)) {
       const away: Op = { op: "move", type: "at", from: p, to: r.pick(x.far) };
+      infest(x.route, { strands: p }, [away]);
       out.push({
         kind: "break",
         target: x.route,
@@ -354,14 +388,18 @@ const MOTIVES: Record<
   },
   containment(b: Builder, r: Rng, c, x) {
     const S = b.S,
-      kind = S.ents[x.target].kind;
+      site = x.haunt ?? x.target,
+      kind = S.ents[site].kind;
     const f =
-      kind === "facility" && !S.ents[x.target].cell
-        ? x.target
-        : x.kind === "cut"
+      kind === "facility" && !S.ents[site].cell
+        ? site
+        : ["cut", "infest"].includes(x.kind)
           ? (x.facility ?? null)
           : null;
-    if (!["seal", "break", "cut"].includes(x.kind) || (!f && kind !== "route"))
+    if (
+      !["seal", "break", "cut", "infest"].includes(x.kind) ||
+      (!f && kind !== "route")
+    )
       return null;
     const req = f ? JSON.stringify(S.ents[f].req) : "";
     let X = ofKind(S, "phenomenon").find(
@@ -381,7 +419,11 @@ const MOTIVES: Record<
     const who = lovedOf(S, c) ?? c;
     const active = f
       ? eq(f, "working", true)
-      : and(eq(x.target, "sealed", false), eq(x.target, "broken", false));
+      : and(
+          eq(site, "sealed", false),
+          eq(site, "broken", false),
+          ...(x.haunt ? [eq(site, "beset", false)] : []),
+        );
     let filter: string | null = null;
     if (r.chance(b.def.frame.params.spare)) {
       const principle =
@@ -405,7 +447,7 @@ const MOTIVES: Record<
     }
     const threat = asPhenomenon(S, X);
     threat.drive = filter ? and(active, eq(filter, "working", false)) : active;
-    threat.fedBy = f ?? x.target;
+    threat.fedBy = f ?? site;
     threat.ails = true;
     b.apply({ op: "move", type: "at", from: X, to: siteOfPlace(S, who) });
     b.settle();
@@ -424,9 +466,9 @@ const MOTIVES: Record<
     };
   },
   concealment(b: Builder, r: Rng, c, x) {
-    if (!["confine", "take", "seal"].includes(x.kind)) return null;
+    if (!["confine", "take", "seal", "infest"].includes(x.kind)) return null;
     const S = b.S;
-    const site = x.target;
+    const site = x.haunt ?? x.target;
     const victimOf = r.pick(
       ofKind(S, "person").filter((q) => q !== c && alive(S, q)),
     );
@@ -473,9 +515,9 @@ const MOTIVES: Record<
         ? rel("confinedIn", x.target)
         : x.kind === "take"
           ? rel("ownedBy", x.target, c)
-          : eq(x.target, "sealed", true);
+          : eq(site, x.haunt ? "beset" : "sealed", true);
     if (x.kind === "confine") b.link("knows", x.target, info);
-    else S.ents[x.target].hides = info;
+    else S.ents[site].hides = info;
     return {
       value: addValue(
         b,
@@ -511,18 +553,18 @@ const MOTIVES: Record<
     };
   },
   vengeance(b: Builder, r: Rng, c, x, _v, p) {
-    const S = b.S;
+    const S = b.S,
+      site = x.haunt ?? x.target;
     const blamed =
       x.kind === "confine"
         ? x.target
         : x.kind === "usurp" || x.kind === "take"
           ? p
-          : (controllerPerson(S, x.facility ?? x.target) ??
+          : (controllerPerson(S, x.facility ?? site) ??
             (r.chance(0.5) ? p : null));
     if (!blamed || blamed === c || S.ents[blamed].historic) return null;
     const k = deceased(b, r, c);
-    const f =
-      x.facility ?? (S.ents[x.target].kind === "facility" ? x.target : null);
+    const f = x.facility ?? (S.ents[site].kind === "facility" ? site : null);
     const deed = recordPast(b, {
       actor: blamed,
       kind: "slay",
@@ -553,9 +595,13 @@ const MOTIVES: Record<
           ? not(rel("heldBy", x.target, p))
           : x.kind === "take"
             ? not(rel("ownedBy", x.target, p))
-            : S.ents[x.target].kind === "route"
-              ? eq(x.target, x.kind === "seal" ? "sealed" : "broken", true)
-              : eq(f ?? x.target, "working", false);
+            : S.ents[site].kind === "route"
+              ? eq(
+                  site,
+                  x.haunt ? "beset" : x.kind === "seal" ? "sealed" : "broken",
+                  true,
+                )
+              : eq(f ?? site, "working", false);
     return {
       value: addValue(
         b,
@@ -564,7 +610,7 @@ const MOTIVES: Record<
         desired,
         50 + r.int(40),
         [{ type: "grief", who: k, by: blamed }],
-        { about: x.target },
+        { about: site },
       ),
       extraOps: [],
       reason: { type: "vengeance", who: k, by: blamed, deed: deed.id },
@@ -595,6 +641,7 @@ function commit(
 ) {
   const S = b.S;
   if (x.base) asPhenomenon(S, x.target).base = x.base;
+  if (x.plight === "loosed" && c) asCreature(S, x.target).cause = c;
   const ops = [
     ...x.ops(c ?? ""), // violations without a culprit never use the argument
     ...(motive?.extraOps ?? []),
@@ -632,12 +679,15 @@ function commit(
         ? (motive.reason.facility ?? null)
         : null,
     route: x.route ?? null,
+    haunt: x.haunt ?? null,
     strands: x.strands ?? null,
     victim: p,
     ops,
     valueId: v.id,
     motiveIds: motive?.value ? [motive.value.id] : [],
-    reason: motive?.reason ?? { type: "nature" },
+    reason:
+      motive?.reason ??
+      (x.plight ? plightReason(S, x.target) : { type: "nature" }),
     public: Boolean(official) || !c,
     causedBy: motive?.reason?.deed ? [motive.reason.deed] : [],
   });
@@ -697,6 +747,17 @@ export function buildProblems(b: Builder) {
         b.trial(() => {
           if (!made && x.only) return null; // the first problem always involves somebody's decision
           if (kinds.has(x.kind) && r.chance(0.6)) return null;
+          if (x.plight && x.haunt) {
+            const beast = makeBeast(
+              b,
+              b.rng("beasts", x.haunt, n),
+              x.plight,
+              siteOf(b.S, x.haunt) as string,
+              x.facility,
+            );
+            if (!beast) return null;
+            x.target = beast;
+          }
           const pool = ofKind(b.S, "person").filter(
             (c) =>
               c !== p &&
@@ -753,6 +814,7 @@ export function buildProblems(b: Builder) {
             p,
             x.target,
             x.facility,
+            x.haunt,
             h.actor,
             h.reason.who,
             h.reason.facility,

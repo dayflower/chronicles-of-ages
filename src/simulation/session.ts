@@ -19,10 +19,12 @@ import { impossible, newBudget, solve } from "../core/regress.ts";
 import {
   alive,
   applyOp,
+  asCreature,
   asFacility,
   asInfo,
   asItem,
   asPerson,
+  besetBy,
   cloneState,
   ent,
   feels,
@@ -129,6 +131,7 @@ export function start(def: Definition, playSeed: number): Session {
   for (const v of asPerson(S, hero).values)
     if (S.ents[v.about]) {
       see(ses, v.about);
+      for (const x of besetBy(S, v.about)) see(ses, x);
       for (const id of inTheWay(S, v)) {
         see(ses, id);
         const p = id && placeOf(S, id);
@@ -186,8 +189,10 @@ export function observe(ses: Session, def: Definition) {
       if (
         placeOf(S, id) === here &&
         (kind !== "office" || one(S, "heldBy", id))
-      )
+      ) {
         see(ses, id);
+        for (const x of besetBy(S, id)) see(ses, x);
+      }
   // Learning about something also puts it on the hero's mental map.
   for (const i of ofKind(S, "info"))
     if (known(S, i)) {
@@ -198,16 +203,23 @@ export function observe(ses: Session, def: Definition) {
         h?.target,
         h?.facility,
         h?.gainer,
-        h?.reason?.phenomenon && e.fact === "motive"
+        h?.haunt,
+        h?.reason?.phenomenon &&
+        (e.fact === "motive" || h.reason.type === "displaced")
           ? h.reason.phenomenon
           : null,
+        h?.reason.type === "famine" ? h.reason.facility : null,
+        e.whom,
+        plightOf(S, e.whom),
         e.holder,
         e.route,
       ])
         if (id && S.ents[id]) {
           see(ses, id);
           const p = placeOf(S, id);
-          if (p) learnPlace(ses, p);
+          // That a beast exists says nothing about where it hides.
+          if (p && (S.ents[id].kind !== "creature" || id === e.whom))
+            learnPlace(ses, p);
         }
     }
   for (const id of ses.seen)
@@ -216,6 +228,12 @@ export function observe(ses: Session, def: Definition) {
       if (p && !ses.knownPlaces.includes(p)) ses.knownPlaces.push(p);
     }
 }
+
+// What the lair of a beast betrays about its plight: a calamity or a standstill, but no person.
+const plightOf = (S: State, beast: string | undefined) => {
+  const c = beast ? asCreature(S, beast) : null;
+  return c && c.plight !== "loosed" ? c.cause : null;
+};
 
 // Keeps cards and abilities consistent with ownership and companionship.
 export function syncDeck(ses: Session, def: Definition) {

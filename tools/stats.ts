@@ -70,6 +70,13 @@ function measure(w: number) {
       p.values.some((v) => ["seat", "prize", "founding"].includes(v.kind)),
     ).length,
     ailing: folk.filter((p) => p.props.ailing).length,
+    infested: d.past.filter((h) => h.kind === "infest").length,
+    avengers: folk.filter((p) => p.values.some((v) => v.kind === "avenge"))
+      .length,
+    // Beasts that are part of the past, by the reason that brought them.
+    beasts: ents.flatMap((e) =>
+      e.kind === "creature" && e.plight ? [e.plight] : [],
+    ),
     confined: Object.values(S.rels).filter((r) => r.type === "confinedIn")
       .length,
     ms,
@@ -145,6 +152,10 @@ export function summarize(list: Row[]) {
     meanAspirants: mean(ok.map((r) => r.aspirants)),
     meanAiling: mean(ok.map((r) => r.ailing)),
     meanConfined: mean(ok.map((r) => r.confined)),
+    beastWorlds: ok.filter((r) => r.beasts.length).length,
+    infestedWorlds: ok.filter((r) => r.infested).length,
+    vengeanceWorlds: ok.filter((r) => r.avengers).length,
+    beastPlights: tally(ok.flatMap((r) => r.beasts)),
     restoringShare: mean(ok.map((r) => Number(r.restoring))),
     mainGoals: tally(ok.map((r) => r.main)),
     // How many steps the shortest way to the main goal takes, for each kind of goal.

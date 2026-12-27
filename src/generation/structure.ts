@@ -50,7 +50,12 @@ export const suppliedBy = (sub: string, f: string): Expr => [
   "any",
   "s",
   { kind: "source", tag: sub },
-  ["and", rel("supplies", ["var", "s"], f), eq(["var", "s"], "broken", false)],
+  [
+    "and",
+    rel("supplies", ["var", "s"], f),
+    eq(["var", "s"], "broken", false),
+    eq(["var", "s"], "beset", false),
+  ],
 ];
 
 export function buildPlaces(b: Builder) {

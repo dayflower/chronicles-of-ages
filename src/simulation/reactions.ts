@@ -77,6 +77,15 @@ export function bestReaction(S: State, def: Rules, p: string): Reaction | null {
   );
 }
 
+// Only a fierce person raises a hand against another, and only out of hatred.
+const hostile = (S: State, p: string, { target: q }: Delta) =>
+  asPerson(S, p).drives.aggression > 0.75 &&
+  feels(S, p, q) <= -50 &&
+  q !== p &&
+  alive(S, q) &&
+  !ent(S, q).protagonist
+    ? p
+    : null;
 function able(S: State, p: string, d: Delta) {
   const e = asPerson(S, p);
   switch (d.kind) {
@@ -90,14 +99,14 @@ function able(S: State, p: string, d: Delta) {
     case "publish":
       return S.rels[`knows:${p}>${d.target}`] ? p : null;
     case "slay":
+      if (ent(S, d.target).kind === "creature")
+        return (
+          capHolders(S, d.cap ?? "", d.target).find((h) => h.who === p)?.via ??
+          null
+        );
+      return hostile(S, p, d);
     case "confine":
-      return e.drives.aggression > 0.75 &&
-        feels(S, p, d.target) <= -50 &&
-        d.target !== p &&
-        alive(S, d.target) &&
-        !ent(S, d.target).protagonist
-        ? p
-        : null;
+      return hostile(S, p, d);
     case "break":
       return e.drives.aggression > 0.6 && controllerPerson(S, d.target) !== p
         ? p

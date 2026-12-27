@@ -25,6 +25,7 @@ export const FORWARD: ValueKind[] = [
   "seat",
   "prize",
   "founding",
+  "avenge",
 ];
 // Below this, the other person still holds the matter against somebody.
 export const FORGIVEN = 20;
@@ -43,7 +44,9 @@ export function causeInfo(b: Builder, h: PastChange) {
       fact: "cause",
       change: h.id,
       disgraces:
-        ["break", "take", "usurp", "confine"].includes(h.kind) && !h.public
+        ["break", "take", "usurp", "confine", "infest", "loose"].includes(
+          h.kind,
+        ) && !h.public
           ? h.actor
           : null,
       props: { discovered: false, public: h.public, evidence: false },

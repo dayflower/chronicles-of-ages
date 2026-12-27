@@ -2,6 +2,7 @@
 
 import { stream } from "../core/rng.ts";
 import {
+  asCreature,
   asInfo,
   asItem,
   asPerson,
@@ -51,7 +52,7 @@ export function startEncounter(
     weight: number;
   }[] = [];
   for (const c of ofKind(S, "creature"))
-    if (one(S, "at", c) === route)
+    if (one(S, "at", c) === route && !asCreature(S, c).plight)
       options.push({ kind: "creature", who: c, weight: 3 + R.props.danger });
   for (const p of ofKind(S, "person"))
     if (

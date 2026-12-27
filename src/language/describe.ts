@@ -3,6 +3,7 @@
 import { parts } from "../core/expr.ts";
 import {
   alive,
+  asCreature,
   asFacility,
   asInfo,
   asOffice,
@@ -12,6 +13,7 @@ import {
   feels,
   one,
   placeOf,
+  prowls,
 } from "../core/state.ts";
 import { NEEDS } from "../data/semantics.ts";
 import type {
@@ -83,6 +85,12 @@ const VERB = {
   leave: V("離れる", 1),
   reconcile: V("取りなす", 5),
   lose: V("失う", 5),
+  hunt: V("討つ", 5),
+  loose: V("放つ", 5),
+  sic: V("けしかける", 1),
+  recall: V("引き取る", 5),
+  soothe: V("なだめる", 1),
+  feed: V("与える", 1),
 };
 export const destination = (d: { ops?: Op[] }) => {
   const o = d.ops?.[0];
@@ -128,7 +136,19 @@ export function frameOf(S: State, def: Definition, d: ChangeDescription) {
       return { obj: `${n(d.facility)}の持ち場に`, verb: VERB.post };
     case "confine":
       return { obj: `${n(d.target)}を`, verb: VERB.confine };
+    case "infest":
+      return { obj: `${n(d.haunt)}に${n(d.target)}を`, verb: VERB.sic };
+    case "loose":
+      return { obj: `野に${n(d.target)}を`, verb: VERB.loose };
+    case "recall":
+      return { obj: `${n(d.target)}を`, verb: VERB.recall };
+    case "soothe":
+      return { obj: `${n(d.target)}を`, verb: VERB.soothe };
+    case "feed":
+      return { obj: `${n(d.target)}に食べ物を`, verb: VERB.feed };
     case "slay":
+      if (T.kind === "creature")
+        return { obj: `${n(d.target)}を`, verb: VERB.hunt };
       return { obj: `${n(d.target)}の命を`, verb: VERB.slay };
     case "give":
       return {
@@ -207,6 +227,10 @@ export function changeText(
   if (h.kind === "sicken") return `${nameOf(S, h.target)}が病に倒れた`;
   if (h.kind === "surge")
     return `${nameOf(S, h.target)}が${h.route ? `${nameOf(S, h.route)}に` : ""}広がった`;
+  if (h.kind === "infest" && !h.actor)
+    return S.ents[h.haunt as string].kind === "route"
+      ? `${nameOf(S, h.haunt)}に${nameOf(S, h.target)}が出るようになった`
+      : `${nameOf(S, h.target)}が${nameOf(S, h.haunt)}を荒らすようになった`;
   if (h.kind === "break" && !h.actor) return `${nameOf(S, h.target)}が壊れた`;
   if (h.kind === "explore") return `${nameOf(S, h.target)}が見つかった`;
   const f = frameOf(S, def, h);
@@ -219,6 +243,8 @@ export function reasonText(S: State, def: Definition, h: PastChange) {
   const r = h.reason,
     n = (id: string | null | undefined) => nameOf(S, id),
     actor = h.actor && n(h.actor);
+  if (h.actor && S.ents[h.actor].kind === "creature")
+    return "獣に襲われてのことだった";
   switch (r.type) {
     case "scarcity":
       return `${n(r.facility)}が止まれば、${r.who === h.actor ? `${actor}自身` : `${actor}の大切な${n(r.who)}`}が${NEEDS[asFacility(S, r.facility as string).need as string].word}を失うからだった`;
@@ -248,6 +274,10 @@ export function reasonText(S: State, def: Definition, h: PastChange) {
       return "争いの末のことだった";
     case "accident":
       return "過ちから起きたことだった";
+    case "displaced":
+      return `${n(r.phenomenon)}に住みかを追われてのことだった`;
+    case "famine":
+      return `${n(r.facility)}が止まり、食べるものを失ってのことだった`;
     case "debt":
       return "借りを返せずに追い詰められてのことだった";
     default:
@@ -283,6 +313,10 @@ export function goalText(
     return own
       ? say(`${n(a)}を`, V("手に入れる", 1))
       : say(`${n(a)}を${n(holder)}の手に`, VERB.hand);
+  if (k === "avenge")
+    return own
+      ? say(`${n(v.reasons[0].who)}の仇を`, VERB.hunt)
+      : say(`${n(holder)}に${n(v.reasons[0].who)}の仇を`, V("討たせる", 1));
   if (k === "founding") return say(`${n(a)}を初めて`, V("動かす", 5));
   if (k === "relic" || (k === "claim" && T.kind === "item"))
     return say(
@@ -453,6 +487,7 @@ export function valueReason(
     legacy: () => `亡き${n(r.who)}が、${holder}に遺すはずだった品だ`,
     craft: () =>
       `${def.frame.principles.find((x) => x.id === r.skill)?.word ?? "同じ"}の技を修めた者なら、一度は手にしたいと願う品だ`,
+    slain: () => `${holder}の身内の${n(r.who)}は、${n(r.by)}に命を奪われた`,
     unserved: () =>
       `${n(r.who)}は今も、${NEEDS[r.need ?? ""]?.lack ?? "不自由"}に耐えながら暮らしている`,
     unexplained: () =>
@@ -480,6 +515,7 @@ export function infoTopic(S: State, def: Definition, id: string) {
   if (e.fact === "route")
     return `${n(asRoute(S, e.route as string).a)}の抜け道`;
   if (e.fact === "law") return "この地の理";
+  if (e.fact === "whereabouts") return `${n(e.whom)}の居場所`;
   return "噂";
 }
 export function eventNoun(S: State, h: ChangeDescription) {
@@ -495,6 +531,8 @@ export function eventNoun(S: State, h: ChangeDescription) {
     sicken: `${n}の病`,
     surge: `${n}の広がり`,
     slay: `${n}の死`,
+    infest: `${nameOf(S, h.haunt)}が荒らされた件`,
+    loose: `${n}が放たれた件`,
   };
   return nouns[h.kind] ?? "出来事";
 }
@@ -505,8 +543,9 @@ export function infoText(S: State, def: Definition, id: string) {
   if (e.fact === "cause" || e.fact === "deed")
     return (
       sentence(changeText(S, def, h, { focus: true })) +
-      (e.fact === "deed" &&
-      ["accident", "quarrel", "debt"].includes(h.reason.type)
+      (((e.fact === "deed" || h.kind === "loose") &&
+        ["accident", "quarrel", "debt"].includes(h.reason.type)) ||
+      ["displaced", "famine"].includes(h.reason.type)
         ? sentence(reasonText(S, def, h))
         : "")
     );
@@ -526,9 +565,27 @@ export function infoText(S: State, def: Definition, id: string) {
     const r = asRoute(S, e.route as string);
     return sentence(`${n(r.a)}から${n(r.b)}へ抜ける、${r.name}という道がある`);
   }
+  if (e.fact === "whereabouts") {
+    const c = asCreature(S, e.whom as string);
+    if (!prowls(S, c.id))
+      return sentence(`${c.name}は、${n(placeOf(S, c.id))}に潜んでいた`);
+    return (
+      sentence(`${c.name}は、${n(placeOf(S, c.id))}に潜んでいる`) +
+      sentence(plightText(S, c.id))
+    );
+  }
   if (e.fact === "law")
     return sentence(lawText(S, def.laws.find((l) => l.id === e.law) as Law));
   return "";
+}
+// What the lair of a beast tells about how it came there. A culprit is never named here.
+export function plightText(S: State, id: string) {
+  const { plight, cause } = asCreature(S, id);
+  if (plight === "driven")
+    return `${nameOf(S, cause)}に住みかを追われてきたらしい。それが鎮まれば、帰っていくだろう`;
+  if (plight === "hungry")
+    return `${nameOf(S, cause)}が止まって食べるものを失い、飢えている`;
+  return "人に飼われていた跡がある。誰かが放ったに違いない";
 }
 export function lawText(S: State, l: Law) {
   const when = {
@@ -589,6 +646,7 @@ export function capText(S: State, def: Definition, c: Cap): string {
     amplify: `${thing}の採れ高を増やす`,
     conduct: `${thing}の流れを変える`,
     seal: `${thing}を閉ざす`,
+    hunt: "獣を狩る",
   };
   return uses[c.op] ?? c.op;
 }
@@ -623,7 +681,11 @@ export function leafText(S: State, def: Definition, e: Expr): string {
           working: `${n(id)}が${v ? "動いている" : "止まっている"}`,
           broken: `${n(id)}が${v ? "壊れている" : "壊れていない"}`,
           sealed: `${n(id)}が${v ? "閉ざされている" : "開いている"}`,
-          alive: `${n(id)}が${v ? "生きている" : "生きていない"}`,
+          alive:
+            S.ents[id].kind === "creature" && !v
+              ? `${n(id)}が討たれている`
+              : `${n(id)}が${v ? "生きている" : "生きていない"}`,
+          beset: `${n(id)}が${v ? "荒らされている" : "荒らされていない"}`,
           ailing: `${n(id)}が${v ? "病んでいる" : "健やかである"}`,
         } as Partial<Record<PropKey, string>>
       )[e[1][2]] ?? "条件が整っている"

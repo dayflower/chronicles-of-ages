@@ -24,6 +24,14 @@ import {
   siteOfPlace,
 } from "./support.ts";
 
+// These have to fit beasts without a body as well.
+const BEAST_BYNAMES = [
+  "年経た",
+  "荒ぶる",
+  "はぐれ者の",
+  "夜歩きの",
+  "名うての",
+];
 export function nameWorld(b: Builder) {
   const S = b.S,
     r = b.rng("names"),
@@ -121,6 +129,14 @@ export function nameWorld(b: Builder) {
   }
   for (const x of all("creature")) {
     const e = asCreature(S, x);
+    if (e.plight) {
+      // One of a kind, so that it is never taken for a creature of the road.
+      put(
+        x,
+        namer.unique(() => `${r.pick(BEAST_BYNAMES)}${e.noun}`),
+      );
+      continue;
+    }
     put(
       x,
       namer.unique(

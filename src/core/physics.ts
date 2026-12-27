@@ -14,10 +14,12 @@ import {
   activePhenomenon,
   alive,
   applyOp,
+  asCreature,
   asInfo,
   asOffice,
   asPerson,
   asPhenomenon,
+  besetBy,
   ent,
   feels,
   from,
@@ -27,6 +29,7 @@ import {
   one,
   placeOf,
   prop,
+  prowls,
   to,
   undo,
 } from "./state.ts";
@@ -121,8 +124,12 @@ const TRIGGERS: Record<
   LawTrigger,
   (d: Diff, S: State) => string | false | undefined
 > = {
-  death: (d) =>
-    d.k === "prop" && d.key === "alive" && d.after === false && d.id,
+  death: (d, S) =>
+    d.k === "prop" &&
+    d.key === "alive" &&
+    d.after === false &&
+    S.ents[d.id].kind === "person" &&
+    d.id,
   stop: (d) =>
     d.k === "prop" && d.key === "working" && d.after === false && d.id,
   start: (d) =>
@@ -154,6 +161,14 @@ const TRIGGERS: Record<
 };
 export const LAW_TRIGGERS = Object.keys(TRIGGERS);
 
+// Whether what drove a beast here is over, so that it goes back by itself.
+function released(S: State, id: string) {
+  const { plight, cause } = asCreature(S, id);
+  if (!cause || !prowls(S, id)) return false;
+  if (plight === "driven") return !activePhenomenon(S, cause);
+  return plight === "hungry" && Boolean(prop(S, cause, "working"));
+}
+
 export function settle(S: State, def: Rules, log: Diff[], start = 0) {
   const fired = new Set<string>();
   const seen = new Set<string>();
@@ -184,6 +199,11 @@ export function settle(S: State, def: Rules, log: Diff[], start = 0) {
         );
       }
     }
+    for (const kind of ["route", "facility", "source"] as const)
+      for (const id of ofKind(S, kind)) {
+        const beset = besetBy(S, id).length > 0;
+        if (Boolean(prop(S, id, "beset")) !== beset) set(id, "beset", beset);
+      }
     for (const id of ofKind(S, "facility"))
       if (!ent(S, id).cell) {
         const w = Boolean(evaluate(S, facilityNeeds(S, id)));
@@ -236,7 +256,12 @@ export function settle(S: State, def: Rules, log: Diff[], start = 0) {
           undo(S, log, lawMark);
         }
       }
-    if (log.length === mark) return log;
+    if (log.length === mark) {
+      // Only a lasting change makes a beast leave, not a state passed through on the way.
+      for (const id of ofKind(S, "creature"))
+        if (released(S, id)) set(id, "left", true);
+      if (log.length === mark) return log;
+    }
     if (round < 5) continue; // repetition is only worth hashing for long cascades
     const sig = canonical([S.ents, S.rels]);
     if (seen.has(sig)) throw new OpError("unstable consequences");

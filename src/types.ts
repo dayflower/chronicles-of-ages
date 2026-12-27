@@ -75,6 +75,8 @@ export interface Props {
   entrusted?: boolean; // carried by the hero only to be returned
   taken?: boolean; // kept by the hero although somebody misses it
   noticed?: boolean; // the loser knows that the hero kept it
+  left?: boolean; // a beast that went away for good without being slain
+  beset?: boolean; // something in force blocks it; derived, see settle()
 }
 export type PropKey = keyof Props;
 type WithProps<K extends PropKey> = Props & Required<Pick<Props, K>>;
@@ -123,7 +125,10 @@ export type ReasonType =
   | "ambition"
   | "legacy"
   | "craft"
-  | "unserved";
+  | "unserved"
+  | "slain"
+  | "displaced"
+  | "famine";
 export interface Reason {
   type: ReasonType;
   who?: string | null;
@@ -160,7 +165,8 @@ export type ValueKind =
   | "justice"
   | "seat" // take an office one has never held
   | "prize" // obtain an item one has never owned
-  | "founding"; // bring a facility that has never run into operation
+  | "founding" // bring a facility that has never run into operation
+  | "avenge"; // see the beast dead that killed somebody close
 export interface Value {
   id: string;
   kind: ValueKind;
@@ -299,25 +305,32 @@ export interface Phenomenon extends EntityBase {
   fedBy?: string;
   props: WithProps<"strength" | "surge" | "quelled">;
 }
-export type Fact = "cause" | "motive" | "deed" | "means" | "route" | "law";
+export type Fact =
+  "cause" | "motive" | "deed" | "means" | "route" | "law" | "whereabouts";
 export interface Info extends EntityBase {
   kind: "info";
   fact: Fact;
   disgraces?: string | null;
   props: WithProps<"discovered" | "public" | "evidence">;
   change?: string;
+  beast?: string; // released by the change that this fact explains
   holder?: string;
   cap?: Cap;
   route?: string;
-  law?: string; // which of these is set follows from fact
+  law?: string;
+  whom?: string; // which of these is set follows from fact
 }
 export type Temper = "hungry" | "territorial" | "wary";
+// Why a beast of the past is where it is. Each has a way to make it leave without a fight.
+export type Plight = "driven" | "loosed" | "hungry";
 export interface Creature extends EntityBase {
   kind: "creature";
   noun: string;
   touched: string | null;
   temper: Temper;
   danger: number;
+  plight?: Plight; // only beasts that are part of the past have one, creatures of the road do not
+  cause?: string; // the phenomenon, the person or the stopped facility behind the plight
 }
 export interface EventEntity extends EntityBase {
   kind: "event";
@@ -462,6 +475,9 @@ export type ChangeKind =
   | "drive"
   | "soothe"
   | "feed"
+  | "infest"
+  | "loose"
+  | "recall"
   | "finalize";
 // What the language layer needs to know about any change, past, proposed or done.
 export interface ChangeDescription {
@@ -474,6 +490,7 @@ export interface ChangeDescription {
   person?: string | null;
   hero?: string;
   route?: string | null;
+  haunt?: string | null; // what a beast makes unusable
   reason?: Reason;
   ops?: Op[];
 }
@@ -644,6 +661,7 @@ export interface PastChange {
   gainer?: string | null;
   route?: string | null;
   strands?: string | null;
+  haunt?: string | null;
   ops?: Op[];
 }
 export interface Goal {
@@ -1016,7 +1034,7 @@ export interface SessionEnding
   title?: string;
 }
 export interface Impossibility {
-  why: "dead" | "gone" | "exposed";
+  why: "dead" | "gone" | "exposed" | "left";
   id: string;
 }
 export interface EndingNews {

@@ -1,8 +1,8 @@
 // Stage 5-6: make every ending attainable in principle, then bind the hero, knowledge and growth.
 
-import { evaluate } from "../core/expr.ts";
+import { eq, evaluate } from "../core/expr.ts";
 import { gain } from "../core/physics.ts";
-import { newBudget } from "../core/regress.ts";
+import { newBudget, solve } from "../core/regress.ts";
 import type { Rng } from "../core/rng.ts";
 import { capHolders, siteOf } from "../core/writers.ts";
 import { GEAR, GOODS, PRINCIPLES, SKILL_ARTS } from "../data/semantics.ts";
@@ -19,6 +19,7 @@ import type {
   State,
   Value,
 } from "../types.ts";
+import { eventBeasts } from "./beasts.ts";
 import { type Builder, GenerationFailure } from "./builder.ts";
 import { obstructRemedy } from "./conflict.ts";
 import { checkEnding, endingCandidates, unmet } from "./endings.ts";
@@ -244,6 +245,7 @@ export function deepen(b: Builder) {
       )
         return null;
       ensureEndings(b, i + 1);
+      offerMercy(b, i + 1);
       return b.def.endings.some(
         (e) => e.type === "own" && e.goals[0].valueId === value.id,
       );
@@ -333,6 +335,26 @@ export function ensureEndings(b: Builder, pass = 0) {
   b.def.endings = kept.map((e, i) => ({ id: `en${i + 1}`, ...e }));
   return kept;
 }
+// Every beast can also be made to leave without a fight, whether or not anybody wishes it.
+export function offerMercy(b: Builder, pass = 0) {
+  const r = b.rng("mercy", "", pass);
+  for (const c of eventBeasts(b.S)) {
+    const attempt = () => {
+      const budget = newBudget(),
+        res = solve(b.S, b.def, eq(c, "left", true), budget);
+      b.def.searchNodes = (b.def.searchNodes ?? 0) + budget.used;
+      return res;
+    };
+    let res = attempt();
+    for (let fix = 0; fix < 3 && !res.ok && res.missing.length; fix++) {
+      for (const m of res.missing)
+        placeHelper(b, r, { ...m, ops: opsFor(m) }, 0);
+      res = attempt();
+    }
+    if (!res.ok)
+      throw new GenerationFailure("endings", "a beast that can only be fought");
+  }
+}
 const opsFor = ({ cap, target }: { cap: string; target: string }): Op[] =>
   (
     ({
@@ -368,7 +390,7 @@ export function placeKnowledge(b: Builder) {
     for (const p of new Set(list.slice(0, 2))) b.link("knows", p, info);
   };
   for (const h of b.def.past.filter((x) => x.valueId)) {
-    const targetSite = siteOf(S, h.route ?? h.target);
+    const targetSite = siteOf(S, h.haunt ?? h.route ?? h.target);
     if (h.actor) {
       const cause = causeInfo(b, h) as string;
       if (!h.public && !sought.has(cause)) {
@@ -377,7 +399,9 @@ export function placeKnowledge(b: Builder) {
           (p) => asPerson(S, p).suspects?.info === cause,
         );
         spread(cause, [h.actor, ...misled], [h.victim]);
-        if (targetSite && r.chance(0.7)) b.link("at", cause, targetSite);
+        // The marks of whoever let a beast loose stay at its lair.
+        if (targetSite && r.chance(0.7) && !asInfo(S, cause).beast)
+          b.link("at", cause, targetSite);
       }
       const motive = b.add(
         "info",

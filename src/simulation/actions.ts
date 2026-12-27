@@ -6,6 +6,7 @@ import { canonical, derive } from "../core/rng.ts";
 import {
   activePhenomenon,
   alive,
+  asCreature,
   asFacility,
   asInfo,
   asItem,
@@ -13,6 +14,7 @@ import {
   asPerson,
   asPhenomenon,
   asRoute,
+  besetBy,
   controllerPerson,
   ent,
   feels,
@@ -26,11 +28,19 @@ import {
   one,
   placeOf,
   prop,
+  prowls,
   routesAt,
   siteOfPlace,
   to,
+  whereaboutsOf,
 } from "../core/state.ts";
-import { calm, capHolders, stepsToward } from "../core/writers.ts";
+import {
+  away,
+  calm,
+  capHolders,
+  foodFor,
+  stepsToward,
+} from "../core/writers.ts";
 import {
   destination,
   eventNoun,
@@ -38,6 +48,7 @@ import {
   infoTopic,
   nameOf,
   phrase,
+  plightText,
 } from "../language/describe.ts";
 import type {
   Action,
@@ -272,16 +283,42 @@ const authorityOver = (
     );
   });
 
+// Whoever wants a beast dead loses that chance for good once it has left.
+function lostVengeance(
+  S: State,
+  hero: string,
+  beast: string,
+  seen: Set<string>,
+) {
+  const n = nameOf(S, beast);
+  return ofKind(S, "person").flatMap((p) =>
+    alive(S, p) && (p === hero || seen.has(p))
+      ? asPerson(S, p)
+          .values.filter((v) => v.kind === "avenge" && v.about === beast)
+          .map((v) => {
+            const dead = nameOf(S, v.reasons[0].who);
+            return p === hero
+              ? `${n}が去れば、${dead}の仇は二度と討てない`
+              : `${n}が去れば、${nameOf(S, p)}は${dead}の仇を討てなくなる`;
+          })
+      : [],
+  );
+}
 function forecast(S: State, def: Definition, ops: Op[], seen: Set<string>) {
   // direct, foreseeable effects on things the hero knows about
   return (
     hypothetical(S, def, ops, (log) => {
-      const out: (string | null)[] = [];
+      const out: (string | null)[] = [],
+        warnings: string[] = [];
       for (const d of log) {
-        if (d.k !== "prop" || !seen.has(d.id)) continue;
+        if (d.k !== "prop") continue;
+        if (d.key === "left" && d.after)
+          warnings.push(...lostVengeance(S, def.hero, d.id, seen));
+        if (!seen.has(d.id)) continue;
         const n = nameOf(S, d.id),
           after = prop(S, d.id, d.key);
         if (after !== d.after) continue;
+        if (d.key === "left" && d.after) out.unshift(`${n}が去る`);
         if (d.key === "working")
           out.push(
             d.after ? `${n}が動く` : d.before === false ? null : `${n}が止まる`,
@@ -295,7 +332,10 @@ function forecast(S: State, def: Definition, ops: Op[], seen: Set<string>) {
               : `${n}が弱まる`,
           );
       }
-      return [...new Set(out.filter((x) => x !== null))].slice(0, 4);
+      return {
+        effects: [...new Set(out.filter((x) => x !== null))].slice(0, 4),
+        warnings,
+      };
     }) ?? null
   );
 }
@@ -316,8 +356,9 @@ export function bindMeans(ctx: Context, d: Doable): ActionDraft[] {
     side = heroSide(S, def);
   const out: ActionDraft[] = [];
   if (d.pre?.some((x) => !evaluate(S, x))) return out;
-  const effects = forecast(S, def, d.ops, seen);
-  if (effects === null) return out; // not a legal change right now
+  const outlook = forecast(S, def, d.ops, seen);
+  if (outlook === null) return out; // not a legal change right now
+  const { effects, warnings } = outlook;
   const label = phrase(S, def, d),
     te = phrase(S, def, d, "te");
   const push = (
@@ -334,8 +375,8 @@ export function bindMeans(ctx: Context, d: Doable): ActionDraft[] {
         means,
         label: text,
         effects,
-        notes: [],
         ...extra,
+        notes: [...warnings, ...(extra.notes ?? [])],
       });
   };
   const subject = d.kind === "staff" || d.kind === "go" ? d.target : null;
@@ -371,7 +412,7 @@ export function bindMeans(ctx: Context, d: Doable): ActionDraft[] {
   }
   for (const h of hired) {
     const { price, refuse } = askingPrice(S, def, h.who, d.ops, {
-      labour: h.item ? 0 : 10,
+      labour: h.item ? 0 : d.cap === "hunt" ? 40 : 10, // a hunt is dangerous
       item: h.item,
     });
     const n = nameOf(S, h.who);
@@ -612,6 +653,9 @@ export function situations(
           "slay",
           "confine",
           "heal",
+          "feed",
+          "soothe",
+          "recall",
         ].includes(d.kind)
       )
         m.set(canonical(d.ops), d);
@@ -693,7 +737,10 @@ export function situations(
     );
   }
   for (const i of ofKind(S, "info"))
-    if (one(S, "at", i) === here && !known(S, i)) {
+    if (
+      !known(S, i) &&
+      (one(S, "at", i) === here || lairOf(S, asInfo(S, i).whom) === here)
+    ) {
       const e = asInfo(S, i),
         hidden = e.fact === "route" ? e.route : undefined;
       add(
@@ -765,11 +812,85 @@ export function situations(
         }),
         60,
       );
+  for (const c of ofKind(S, "creature"))
+    if (lairOf(S, c) === here && known(S, whereaboutsOf(S, c) as string))
+      add(
+        c,
+        "matter",
+        `${n(c)}の巣`,
+        `${n(here)}の外れに、${n(c)}が潜んでいる。${plightText(S, c)}。`,
+        lairActions(ctx, c),
+        55,
+      );
   for (const q of ofKind(S, "person"))
     if (q !== hero && alive(S, q) && placeOf(S, q) === here)
       personEvents(ctx, ses, q, add);
   events.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1));
   return events;
+}
+
+// Where a beast of the past hides. Creatures of the road have no lair.
+const lairOf = (S: State, id: string | undefined) => {
+  const e = id ? ent(S, id) : undefined;
+  return e?.kind === "creature" && e.plight && prowls(S, e.id)
+    ? placeOf(S, e.id)
+    : null;
+};
+// Facing a beast at its lair: a fight, somebody else's hands, or a way to send it home.
+function lairActions(ctx: Context, c: string): ActionDraft[] {
+  const { S, def, seen } = ctx,
+    n = nameOf(S, c),
+    slay: Op = { op: "set", id: c, key: "alive", value: false },
+    leave: Op = { op: "set", id: c, key: "left", value: true },
+    notes = lostVengeance(S, def.hero, c, seen),
+    gentle = heroCap(S, def, "calm");
+  const out: ActionDraft[] = [
+    {
+      kind: "slay",
+      target: c,
+      delta: { kind: "slay", target: c },
+      ops: [slay],
+      means: { type: "force", with: c },
+      battle: c,
+      label: `${n}に戦いを挑む`,
+      effects: forecast(S, def, [slay], seen)?.effects ?? [],
+      notes: ["道中の獣よりも手強い"],
+    },
+    ...bindMeans(ctx, {
+      kind: "slay",
+      target: c,
+      cap: "hunt",
+      ops: [slay],
+    }),
+  ];
+  const effects = forecast(S, def, [leave], seen)?.effects ?? [];
+  if (gentle)
+    out.push({
+      kind: "soothe",
+      target: c,
+      delta: { kind: "soothe", target: c },
+      ops: [leave],
+      means: { type: "calm", with: c, via: "art:calm" },
+      label: `「${gentle.cardName}」で${n}をなだめ、立ち去らせる`,
+      effects,
+      notes,
+    });
+  if (asCreature(S, c).plight === "hungry") {
+    const food = foodFor(S, def.hero),
+      mine = food && one(S, "ownedBy", food) === def.hero ? food : null;
+    out.push({
+      kind: "feed",
+      target: c,
+      delta: { kind: "feed", target: c },
+      ops: [leave, ...(mine ? [{ op: "retire", id: mine } as Op] : [])],
+      means: { type: "bargain" },
+      label: `${mine ? nameOf(S, mine) : "食べ物"}を与え、${n}を立ち去らせる`,
+      effects,
+      notes,
+      ...(mine ? {} : { disabled: "与えられる食べ物がない" }),
+    });
+  }
+  return out;
 }
 
 const lostBy = (S: State, i: string, seen: Set<string>) => {
@@ -875,11 +996,16 @@ export function facilityState(
 ) {
   const S = ses.S;
   const { req } = asFacility(S, f);
+  const raiders = (x: string) =>
+    besetBy(S, x)
+      .map((c) => (ses.seen.includes(c) ? nameOf(S, c) : "得体の知れない獣"))
+      .join("と");
   const misses = explain(
     S,
     and(
       eq(f, "broken", false),
       eq(f, "sealed", false),
+      eq(f, "beset", false),
       ...(req ? conjuncts(req) : []),
     ),
   ).misses;
@@ -888,6 +1014,16 @@ export function facilityState(
       return "壊れている";
     if (e[0] === "eq" && e[1][0] === "prop" && e[1][2] === "sealed")
       return "封じられている";
+    if (e[0] === "eq" && e[1][0] === "prop" && e[1][2] === "beset")
+      return `${raiders(f)}に荒らされている`;
+    const spoilt =
+      e[0] === "any" &&
+      e[2].kind === "source" &&
+      to(S, "supplies", f)
+        .map((r) => r.from)
+        .find((x) => prop(S, x, "beset"));
+    if (spoilt)
+      return `${nameOf(S, spoilt)}が${raiders(spoilt)}に荒らされている`;
     if (e[0] === "any" && e[2].kind === "source")
       return `${def.frame.substances.find((s) => s.id === e[2].tag)?.word ?? "必要なもの"}が届いていない`;
     if (e[0] === "any")
@@ -938,6 +1074,23 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
       matters,
       50,
     );
+
+  // Whoever set a beast loose can call it back, once the hero knows who that was.
+  for (const c of ofKind(S, "creature"))
+    if (free && lairOf(S, c) && asCreature(S, c).cause === q) {
+      const calls = stepsToward(S, away(c))
+        .filter((d) => d.kind === "recall")
+        .flatMap((d) => bindMeans(ctx, d));
+      if (calls.length)
+        add(
+          q,
+          "beast",
+          `${n(c)}を放った${name}`,
+          `${n(c)}を放ったのは${name}だ。${name}の声になら、今も従うだろう。`,
+          calls,
+          48,
+        );
+    }
 
   // Conversation: what this person knows and is willing to share.
   const talk: ActionDraft[] = [];
@@ -1556,6 +1709,8 @@ function remoteJobs(S: State, seen: Set<string>) {
           return [eq(id, "broken", false), eq(id, "sealed", false)];
         case "phenomenon":
           return [calm(id)];
+        case "creature":
+          return lairOf(S, id) ? [eq(id, "alive", false)] : [];
         case "person":
           return alive(S, id) ? [eq(id, "ailing", false)] : [];
         default:
@@ -1567,14 +1722,21 @@ function remoteJobs(S: State, seen: Set<string>) {
     .flatMap((g) => stepsToward(S, g))
     .filter(
       (d) =>
-        ["mend", "unseal", "quell", "heal"].includes(d.kind) &&
+        (["mend", "unseal", "quell", "heal"].includes(d.kind) ||
+          d.cap === "hunt") &&
         seen.has(d.target),
     );
 }
 const rank = (S: State, i: string) =>
-  ({ cause: 0, motive: 1, deed: 2, means: 1.5, route: 3, law: 4 })[
-    asInfo(S, i).fact
-  ] ?? 5;
+  ({
+    cause: 0,
+    whereabouts: 0.5,
+    motive: 1,
+    deed: 2,
+    means: 1.5,
+    route: 3,
+    law: 4,
+  })[asInfo(S, i).fact] ?? 5;
 function paid(
   S: State,
   def: Definition,

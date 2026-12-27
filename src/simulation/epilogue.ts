@@ -3,6 +3,7 @@
 import { evaluate } from "../core/expr.ts";
 import {
   alive,
+  asCreature,
   asFacility,
   asPerson,
   ent,
@@ -12,6 +13,7 @@ import {
   placeOf,
   prop,
   to,
+  whereaboutsOf,
 } from "../core/state.ts";
 import {
   changeText,
@@ -94,6 +96,13 @@ export function epilogue(ses: Session, def: Definition) {
         lines.push(
           `${n(rival.about)}の座を望んでいたが、そこに就いたのは${n(hero)}だった`,
         );
+      const denied = asPerson(S, p).values.find(
+        (v) => v.kind === "avenge" && prop(S, v.about, "left"),
+      );
+      if (denied)
+        lines.push(
+          `${n(denied.reasons[0].who)}の仇を討つ機会は、二度と訪れなかった`,
+        );
       if (feels(S, p, hero) >= 50)
         lines.push(`${n(hero)}の話をするときは、いつも笑っていたという`);
       else if (feels(S, p, hero) <= -40)
@@ -119,6 +128,7 @@ export function epilogue(ses: Session, def: Definition) {
             `${n(y)}は${prop(S, y, "working") ? "動き続けた" : neverRan(ses, y) ? "、動き出す日を待ち続けた" : "止まったままだった"}`,
         ),
         ...(x ? [`${n(x)}が去ることはなかった`] : []),
+        ...beastLines(ses, p),
       ];
       return {
         name: n(p),
@@ -133,6 +143,23 @@ export function epilogue(ses: Session, def: Definition) {
     places,
     chronicle: chronicle(ses, def),
   };
+}
+// What became of the beasts whose lair the hero has found at a place.
+function beastLines(ses: Session, place: string) {
+  const S = ses.S;
+  return ofKind(S, "creature")
+    .filter((c) => {
+      const info = whereaboutsOf(S, c);
+      return placeOf(S, c) === place && info && prop(S, info, "discovered");
+    })
+    .map((c) => {
+      const { alive: living, left } = asCreature(S, c).props,
+        n = nameOf(S, c);
+      if (!living) return `${n}の巣には、もう何の気配もなかった`;
+      return left
+        ? `${n}は去ったきり、二度と姿を見せなかった`
+        : `${n}は、その後もここに潜み続けた`;
+    });
 }
 export function chronicle(ses: Session, def: Definition) {
   return ses.history
@@ -150,7 +177,7 @@ export function historyText(ses: Session, def: Definition, c: Change) {
     known = c.seen || c.public;
   const own = c.actor === def.hero;
   const manners: Partial<Record<MeansType, string>> = {
-      force: "力で押し通し、",
+      force: c.kind === "slay" ? "戦いの末に、" : "力で押し通し、",
       slip: "人目を忍んで、",
       debate: "理を説いて、",
       calm: "怒りを鎮めて、",
@@ -175,6 +202,21 @@ export function historyText(ses: Session, def: Definition, c: Change) {
     t = `${n(def.hero)}が、持ち主に届けようと${n(c.target)}を預かった`;
   else if (c.kind === "tell") t = `${n(def.hero)}が、知り得たことを伝えた`;
   else if (c.kind === "drive") t = `${n(def.hero)}が${n(c.target)}を退けた`;
+  else if (
+    ["soothe", "feed"].includes(c.kind) &&
+    c.diff.some((d) => d.key === `${c.target}.left`)
+  )
+    t = `${n(def.hero)}が${c.kind === "feed" ? `${n(c.target)}に食べ物を与え` : `${n(c.target)}をなだめ`}、立ち去らせた`;
+  else if (own && c.kind === "recall")
+    t = `${n(def.hero)}が${how}${n(c.via)}に${n(c.target)}を引き取らせた`;
+  else if (
+    own &&
+    c.kind === "slay" &&
+    c.via &&
+    c.via !== def.hero &&
+    ent(S, c.target as string).kind === "creature"
+  )
+    t = `${n(def.hero)}が、${n(c.via)}の手を借りて${n(c.target)}を討った`;
   else if (c.kind === "soothe" || c.kind === "feed")
     t = `${n(def.hero)}が${n(c.target)}をなだめ、道を通った`;
   else if (c.kind === "finalize")

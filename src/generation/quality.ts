@@ -9,12 +9,13 @@ import {
   refsOf,
 } from "../core/expr.ts";
 import { RELATIONS } from "../core/state.ts";
-import { capHolders } from "../core/writers.ts";
+import { away, capHolders, stepsToward } from "../core/writers.ts";
 import { situations } from "../simulation/actions.ts";
 import { start } from "../simulation/session.ts";
 import type { ChangeKind, Definition, EntityKind } from "../types.ts";
+import { eventBeasts } from "./beasts.ts";
 import { GenerationFailure } from "./builder.ts";
-import { ofKind, one, siteOfPlace } from "./support.ts";
+import { ofKind, one, prowls, siteOfPlace } from "./support.ts";
 
 export const MINIMUM = 0.5;
 export function validateWorld(def: Definition) {
@@ -51,6 +52,8 @@ export function validateWorld(def: Definition) {
     if (evaluate(S, e.condition)) bad("ending holds at the start");
     if (!e.discoverWhen) bad("undiscoverable ending");
   }
+  for (const c of eventBeasts(S))
+    if (!prowls(S, c)) bad("a beast is gone before the story begins");
   if (!def.statuses.every(statusTerminates)) bad("endless status");
   if (
     !def.deck.some((c) => {
@@ -122,6 +125,10 @@ export function scoreWorld(def: Definition) {
     depose: "office",
     give: "property",
     seize: "property",
+    slay: "beast",
+    feed: "beast",
+    soothe: "beast",
+    recall: "beast",
     publish: "truth",
     learn: "truth",
   };
@@ -134,9 +141,13 @@ export function scoreWorld(def: Definition) {
     surge: "quell",
   };
   const walls = past.filter((h) =>
-    ["break", "seal", "confine", "sicken", "surge"].includes(h.kind),
+    ["break", "seal", "confine", "sicken", "surge", "infest"].includes(h.kind),
   );
   const many = walls.filter((h) => {
+    if (h.kind === "infest")
+      return (
+        new Set(stepsToward(S, away(h.target)).map((d) => d.kind)).size > 1
+      );
     const t = h.kind === "confine" ? one(S, "confinedIn", h.target) : h.target;
     const op = REMEDY[h.kind];
     return (
@@ -152,7 +163,9 @@ export function scoreWorld(def: Definition) {
   const parts: Record<string, number> = {
     grounded:
       past.filter((h) =>
-        h.actor ? h.motiveIds.length : h.reason.type === "nature",
+        h.actor
+          ? h.motiveIds.length
+          : ["nature", "displaced", "famine"].includes(h.reason.type),
       ).length / past.length,
     tied: important.length ? tied.length / important.length : 0,
     variety: Math.min(1, family.size / 4),
