@@ -42,7 +42,7 @@ import type {
 import { must, present, walk, world } from "./helpers.ts";
 
 // Seeds known to have somebody missing come first; the rest are there in case generation changes.
-const SEEDS = [35, 53, 48, 27, 31, 43, 20, 85, 56, 19, 37, 45, 50, 3, 0, 1, 2];
+const SEEDS = [35, 53, 48, 27, 31, 43, 17, 85, 94, 3, 6, 7, 10, 13, 0, 1, 2];
 // Enough of them for what must hold in every world.
 const SAMPLE = SEEDS.slice(0, 8);
 function find(what: string, test: (d: Definition) => unknown) {

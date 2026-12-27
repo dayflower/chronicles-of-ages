@@ -162,6 +162,10 @@ export function summarize(list: Row[]) {
     infestedWorlds: ok.filter((r) => r.infested).length,
     vengeanceWorlds: ok.filter((r) => r.avengers).length,
     missingWorlds: ok.filter((r) => r.absences.length).length,
+    // Worlds with one ending only, and those where a single step fulfils it.
+    singleEndings: ok.filter((r) => r.endings.length === 1).length,
+    singleShort: ok.filter((r) => r.endings.length === 1 && r.planLength < 2)
+      .length,
     searchingHeroes: ok.filter((r) => r.searches).length,
     absences: tally(ok.flatMap((r) => r.absences)),
     beastPlights: tally(ok.flatMap((r) => r.beasts)),

@@ -1,6 +1,6 @@
 // After the ending: what became of people and places, and the chronicle of the hero's deeds.
 
-import { evaluate } from "../core/expr.ts";
+import { concerns, evaluate } from "../core/expr.ts";
 import {
   alive,
   asCreature,
@@ -106,15 +106,9 @@ export function epilogue(ses: Session, def: Definition) {
           (v) =>
             evaluate(S, v.desired) &&
             !["secret", "grudge", "claim"].includes(v.kind) &&
+            // Only a change in the very thing wished for makes a wish come true, not one in anybody's feelings.
             ses.history.some((h) =>
-              h.diff.some(
-                (d) =>
-                  (d.key.startsWith(`${v.about}.`) &&
-                    // Finding somebody is not healing them.
-                    (v.kind === "reunion" ||
-                      !/\.(missing|met|word|sheltered)$/.test(d.key))) ||
-                  d.key.includes(`:${v.about}>`),
-              ),
+              h.diff.some((d) => concerns(v.desired, d.key)),
             ),
         )
         .sort((a, b) => b.importance - a.importance)[0];

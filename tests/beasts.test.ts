@@ -41,7 +41,7 @@ import type {
 import { fixture, must, present, world } from "./helpers.ts";
 
 // Seeds known to hold beasts come first; the rest are there in case generation changes.
-const SEEDS = [11, 2, 9, 3, 10, 13, 16, 21, 14, 15, 17, 18, 20, 0, 1, 4, 5, 6];
+const SEEDS = [9, 72, 34, 27, 2, 13, 16, 21, 15, 23, 58, 0, 1, 3, 4, 5, 6, 8];
 function find(what: string, test: (d: Definition) => unknown) {
   for (const w of SEEDS) if (test(world(w))) return world(w);
   throw new Error(`no world with ${what}`);

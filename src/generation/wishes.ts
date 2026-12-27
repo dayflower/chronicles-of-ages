@@ -2,7 +2,7 @@
 // Nothing here breaks a held value, so fulfilling such a wish does not restore an earlier state.
 
 import { eq } from "../core/expr.ts";
-import type { PastChange, State, ValueKind } from "../types.ts";
+import type { PastChange, State, Value, ValueKind } from "../types.ts";
 import type { Builder } from "./builder.ts";
 import { addValue } from "./structure.ts";
 import {
@@ -29,6 +29,29 @@ export const FORWARD: ValueKind[] = [
   "avenge",
   "reunion",
 ];
+// In how many worlds out of a hundred somebody who could be the hero has such a wish open. Rough figures,
+// measured on world seeds 0-99. They need not be exact, since only their square root counts.
+const PREVALENCE: Partial<Record<ValueKind, number>> = {
+  prize: 51,
+  lifeline: 50,
+  truth: 39,
+  peace: 39,
+  founding: 33,
+  loved: 31,
+  duty: 30, // or devotion, once the hero has left the post
+  devotion: 30,
+  seat: 30,
+  free: 25,
+  avenge: 22,
+  reunion: 22,
+  home: 20,
+  office: 16,
+  relic: 13,
+};
+// How much a wish counts when the hero and the main goal are chosen. Common kinds yield to rare ones,
+// but only by degrees: a pressing common wish still outweighs a faint rare one.
+export const appeal = (v: Pick<Value, "kind" | "importance">) =>
+  v.importance * Math.sqrt(30 / (PREVALENCE[v.kind] ?? 30));
 // Below this, the other person still holds the matter against somebody.
 export const FORGIVEN = 20;
 

@@ -283,8 +283,13 @@ export function deceased(b: Builder, r: Rng, kinOf: string) {
   return k;
 }
 
+// How often somebody who relies on a facility falls ill when it stops. The others only go without.
+const FRAIL = 0.7;
+
 export function buildPeople(b: Builder) {
   const r = b.rng("people"),
+    frailty = b.rng("frailty"),
+    relies = new Map<string, string>(), // person -> facility
     S = b.S,
     { params, principles } = b.def.frame;
   const places = ofKind(S, "place");
@@ -353,7 +358,14 @@ export function buildPeople(b: Builder) {
         if (!one(S, "controlledBy", s.facility))
           b.link("controlledBy", s.facility, c.id);
       }
-      if (s.role === "dependent" && s.facility) p.lifeline = s.facility;
+      if (s.role === "dependent" && s.facility) {
+        relies.set(c.id, s.facility);
+        // One standstill makes at most one person ill.
+        const alone = !ofKind(S, "person").some(
+          (q) => asPerson(S, q).lifeline === s.facility,
+        );
+        p.lifeline = alone && frailty.chance(FRAIL) ? s.facility : null;
+      }
       if (s.role === "keeper" && s.source)
         b.link("controlledBy", s.source, c.id);
       if (s.role === "teacher") p.skills.push(r.pick(principles).id);
@@ -384,8 +396,8 @@ export function buildPeople(b: Builder) {
     b.link("kin", a, c);
     b.link("kin", c, a);
     bond(a, c, kinFeeling(r));
-    if (S.ents[a].lifeline === null && r.chance(0.5))
-      S.ents[a].lifeline = S.ents[c].lifeline;
+    const shared = relies.get(c);
+    if (shared && !relies.has(a) && r.chance(0.5)) relies.set(a, shared);
   }
   for (let i = 0; i < ids.length; i++) {
     const [a, c] = r.sample(ids, 2);
@@ -437,7 +449,7 @@ export function buildPeople(b: Builder) {
       b.apply({ op: "move", type: "controlledBy", from: target, to: o });
   }
   b.settle();
-  buildValues(b);
+  buildValues(b, relies);
   buildAspirations(b);
 }
 // Most relatives are close, some are distant and some have fallen out.
@@ -485,7 +497,7 @@ export const healthy = (q: string) =>
   and(eq(q, "alive", true), eq(q, "ailing", false));
 
 // Values come from drives and relationships, never from a chosen story.
-export function buildValues(b: Builder) {
+export function buildValues(b: Builder, relies: Map<string, string>) {
   const r = b.rng("values"),
     S = b.S;
   for (const p of ofKind(S, "person")) {
@@ -502,15 +514,16 @@ export function buildValues(b: Builder) {
           [{ type: S.rels[`kin:${p}>${q}`] ? "kin" : "bond", who: q }],
           { about: q },
         );
-    if (e.lifeline)
+    const support = relies.get(p);
+    if (support)
       addValue(
         b,
         p,
         "lifeline",
-        eq(e.lifeline, "working", true),
+        eq(support, "working", true),
         30 + d.survival * 50,
-        [{ type: "lifeline", need: asFacility(S, e.lifeline).need }],
-        { about: e.lifeline },
+        [{ type: "lifeline", need: asFacility(S, support).need }],
+        { about: support },
       );
     const post = one(S, "staffs", p);
     if (post)

@@ -44,7 +44,7 @@ import {
   siteOfPlace,
   to,
 } from "./support.ts";
-import { causeInfo, soughtBy } from "./wishes.ts";
+import { appeal, causeInfo, soughtBy } from "./wishes.ts";
 
 const reachableFrom = (S: State, start: string) =>
   ofKind(S, "place").filter((p) => {
@@ -77,7 +77,7 @@ export function chooseHero(b: Builder) {
         p,
         s:
           wants.length && near >= 3
-            ? wants.reduce((n, v) => n + v.importance, 0) / 40 +
+            ? wants.reduce((n, v) => n + appeal(v), 0) / 40 +
               ties -
               (one(S, "staffs", p) ? 1 : 0) -
               (Object.values(S.rels).some(

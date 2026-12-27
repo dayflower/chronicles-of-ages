@@ -15,6 +15,9 @@ import type {
   State,
 } from "../types.ts";
 
+// How hard a beast of the past hits per turn on average, relative to a single plain blow.
+const EVEN = 0.9;
+
 export function makeEnemy(def: Definition, S: State, id: string): Enemy {
   const e = S.ents[id] as Person | Creature,
     r = stream(def.version, def.worldSeed, def.candidate, "enemy", id);
@@ -99,6 +102,17 @@ export function makeEnemy(def: Definition, S: State, id: string): Enemy {
         ? (SAPIENTS.find((s) => s.id === person.sapient) as Sapient).body[i % 2]
         : moves[i % moves.length],
     );
+  }
+  // The moves drawn above differ a lot in how hard they hit over a whole cycle. That variety suits chance
+  // meetings, but would decide by luck alone how hard a hunt is.
+  if (e.kind === "creature" && e.plight) {
+    const blows = pattern.flat().filter((x) => x.op === "damage"),
+      mean = blows.reduce((sum, x) => sum + x.fixedAmount, 0) / n;
+    for (const x of blows)
+      x.fixedAmount = Math.max(
+        1,
+        Math.round((x.fixedAmount * hit * EVEN) / mean),
+      );
   }
   // Gear and station strengthen particular moves, and those moves fail when the support is gone.
   const start = def.initial?.rels ?? {};

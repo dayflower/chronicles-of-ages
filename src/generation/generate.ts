@@ -39,6 +39,7 @@ import { layout, look, nameWorld } from "./dress.ts";
 import { makeFrame } from "./frame.ts";
 import { settleBeasts, wishForVengeance } from "./hunts.ts";
 import { assignIdentity } from "./identity.ts";
+import { fitBeasts } from "./ordeal.ts";
 import { MINIMUM, scoreWorld, validateWorld } from "./quality.ts";
 import {
   addBypass,
@@ -154,6 +155,9 @@ function openingPlace(b: Builder) {
       "recheck",
       "later additions broke the way to the main ending",
     );
+  // A short goal is fine beside others, but on its own it would leave neither a journey nor a choice.
+  if (b.def.endings.length === 1 && main.plans.some((p) => p.length < 2))
+    throw new GenerationFailure("recheck", "one step fulfils the only ending");
   const siteOfStep = (s: PlanStep) =>
     // facts have no place of their own: they are where somebody will speak of them
     (["learn", "publish"].includes(s.kind)
@@ -235,11 +239,10 @@ function openingPlace(b: Builder) {
       );
 }
 function subtitle(b: Builder) {
-  // only publicly visible trouble may appear in the subtitle
+  // only publicly visible trouble may appear in the subtitle, next to the wish that the story opens on
   const S = b.S,
-    v = asPerson(S, b.def.hero)
-      .values.filter((x) => S.ents[x.about])
-      .sort((x, y) => y.importance - x.importance)[0];
+    main = b.def.endings.find((e) => e.type === "own")?.goals[0].valueId,
+    v = asPerson(S, b.def.hero).values.find((x) => x.id === main);
   const x = ofKind(S, "phenomenon").find(
     (p) => asPhenomenon(S, p).props.strength > 0,
   );
@@ -316,6 +319,7 @@ export function* generateSteps(
     failures,
     nodes: t.nodes,
   };
+  fitBeasts(pick); // only for the world that is told, since trying out fights takes time
   return { ok: true, definition: pick };
 }
 export function generate(

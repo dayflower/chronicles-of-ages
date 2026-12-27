@@ -92,7 +92,8 @@ function cutEdges(S: State, home: string) {
   const out: { route: string; far: string[] }[] = [];
   for (const r of ofKind(S, "route")) {
     const e = S.ents[r];
-    if (e.props.broken || e.props.sealed) continue;
+    // A way round that nobody has found yet is no road to lose, and must stay hidden.
+    if (e.props.broken || e.props.sealed || e.props.hidden) continue;
     e.props.hidden = true;
     const other = ofKind(S, "place").filter((p) => !findPath(S, p, home));
     delete e.props.hidden;
@@ -735,10 +736,13 @@ export function buildProblems(b: Builder) {
           .map((v) => ({ p, v })),
       );
     if (!options.length) break;
+    // Most people love somebody, which leads to captivity or illness, so numerous kinds count for less each.
+    const alike = (kind: Value["kind"]) =>
+      options.filter((x) => x.v.kind === kind).length;
     const { p, v } = r.weighted(
       options,
       ({ p: q, v: w }) =>
-        w.importance *
+        (w.importance / alike(w.kind)) *
         (touched.has(q) || touched.has(w.about)
           ? 1 + 3 * params.relatedness
           : 1) *
@@ -923,10 +927,13 @@ export function obstructRemedy(
   const spent = b.def.past.map((h) => `${h.kind}|${h.target}`);
   const seen = (kind: ChangeKind) =>
     b.def.past.filter((h) => h.kind === kind).length;
+  // Taking somebody captive is the last resort, after closed roads and taken items.
+  const order = (x: Violation) =>
+    x.kind === "confine" ? Number.POSITIVE_INFINITY : seen(x.kind);
   for (const x of r
     .shuffle(options)
-    .sort((a, z) => seen(a.kind) - seen(z.kind))) {
-    if (x.kind === "confine" && seen("confine") >= 2) continue;
+    .sort((a, z) => (order(a) < order(z) ? -1 : Number(order(a) > order(z))))) {
+    if (x.kind === "confine" && seen("confine")) continue; // one captive is enough for a world
     if (spent.includes(`${x.kind}|${x.target}`)) continue;
     const ok = b.trial(() => {
       const pool = ofKind(b.S, "person").filter(

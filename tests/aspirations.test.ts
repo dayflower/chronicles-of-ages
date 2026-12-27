@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { evaluate } from "../src/core/expr.ts";
 import { settle, successors } from "../src/core/physics.ts";
-import { applyOp, feels, one, siteOfPlace } from "../src/core/state.ts";
+import { applyOp, feels, one, siteOfPlace, to } from "../src/core/state.ts";
 import { goalText } from "../src/language/describe.ts";
 import { neverRan, situations, voices } from "../src/simulation/actions.ts";
 import { project } from "../src/simulation/project.ts";
@@ -238,12 +238,15 @@ test("a facility that never ran is started, not restarted", () => {
     if (
       x.kind === "source" &&
       JSON.stringify(F.req).includes(`"tag":"${x.substance}"`)
-    )
+    ) {
+      for (const y of to(s.S, "blocks", x.id)) // a beast may have taken the source over
+        apply(s, { op: "unlink", type: "blocks", from: y.from, to: x.id });
       apply(
         s,
         { op: "add", id: x.id, key: "capacity", delta: 1 },
         { op: "link", type: "supplies", from: x.id, to: f },
       );
+    }
   if (JSON.stringify(F.req).includes('"staffs"')) {
     const q = present(
       Object.values(s.S.ents).find(

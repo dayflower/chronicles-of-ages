@@ -342,6 +342,21 @@ export function refsOf(e: Expr, out = new Set<string>()): Set<string> {
   return out;
 }
 
+// Whether a recorded change (`id.prop` or `type:from>to`) is about one of the very facts a condition names.
+export function concerns(e: Expr, key: string): boolean {
+  if (!Array.isArray(e)) return false;
+  if (e[0] === "prop") return key === `${e[1]}.${e[2]}`;
+  if (e[0] === "known")
+    return key === `${e[1]}.discovered` || key === `${e[1]}.public`;
+  if (e[0] === "rel" || e[0] === "relval") {
+    const [, type, a, b] = e;
+    return b === "*"
+      ? key.startsWith(`${type}:${a}>`)
+      : key === `${type}:${a}>${b}`;
+  }
+  return (e.slice(1) as Expr[]).some((x) => concerns(x, key));
+}
+
 const ARITY: Record<string, number> = {
   prop: 2,
   rel: 3,

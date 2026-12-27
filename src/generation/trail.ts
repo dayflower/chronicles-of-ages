@@ -4,6 +4,7 @@ import type { Rng } from "../core/rng.ts";
 import type { Builder } from "./builder.ts";
 import {
   alive,
+  asPerson,
   findPath,
   has,
   isFree,
@@ -30,7 +31,11 @@ export function makeTrail(b: Builder, r: Rng) {
   const tell = (info: string, barred: (string | undefined)[]) => {
     const folk = ofKind(S, "person").filter(
       (p) =>
-        alive(S, p) && p !== hero && !isMissing(S, p) && !barred.includes(p),
+        alive(S, p) &&
+        p !== hero &&
+        !isMissing(S, p) &&
+        !barred.includes(p) &&
+        asPerson(S, p).suspects?.info !== info, // whoever blames the wrong person does not know better
     );
     if (!folk.length || folk.some((p) => has(S, "knows", p, info))) return;
     const free = folk.filter((p) => isFree(S, p) && within(siteOfPlace(S, p)));

@@ -10,6 +10,7 @@ import {
   CANDIDATES,
   generate,
 } from "../src/generation/generate.ts";
+import { fitBeasts } from "../src/generation/ordeal.ts";
 import { project } from "../src/simulation/project.ts";
 import { situations, start } from "../src/simulation/session.ts";
 import { walk, world } from "./helpers.ts";
@@ -17,6 +18,7 @@ import { walk, world } from "./helpers.ts";
 test("same version, seeds and commands reproduce state and history", () => {
   const a = world(3),
     again = buildCandidate(GENERATOR_VERSION, 3, a.candidate, a.attempt);
+  fitBeasts(again); // done for the chosen candidate only
   assert.equal(
     canonical({ ...again, report: 0 }),
     canonical({ ...a, report: 0 }),

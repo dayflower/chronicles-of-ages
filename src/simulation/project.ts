@@ -197,11 +197,9 @@ function fieldModel(ses: Session, def: Definition, events: Subject[]) {
     told: (i) => known(S, i),
   };
   const departed = departedViews(S, def, scope);
-  const wants = H.values
-    .filter(
-      (v) => !evaluate(S, v.desired) && v.importance >= 25 && !outOfTouch(S, v),
-    )
-    .sort((a, b) => b.importance - a.importance);
+  const wants = openWishes(ses, def).filter(
+    (v, i) => v.importance >= 25 || i === 0,
+  );
   return {
     mode: ses.over ? "epilogue" : "field",
     ...head(ses, def),
@@ -965,17 +963,26 @@ function keepersOf(S: State, v: Value) {
     return keeper ? [{ of, keeper }] : [];
   });
 }
+// What the hero still wishes for. The wish that the main ending is about leads, as long as it can come true,
+// so that the opening, the current goal and the main ending all speak of the same thing.
+function openWishes(ses: Session, def: Definition) {
+  const S = ses.S,
+    main = ses.endings.find((e) => e.type === "own" && !e.lost)?.goals[0]
+      .valueId;
+  return asPerson(S, def.hero)
+    .values.filter((v) => !evaluate(S, v.desired) && !outOfTouch(S, v))
+    .sort(
+      (a, b) =>
+        Number(b.id === main) - Number(a.id === main) ||
+        b.importance - a.importance,
+    );
+}
 function introText(ses: Session, def: Definition) {
   const S = ses.S,
     hero = def.hero,
     H = asPerson(S, hero),
     n = (id: string | null | undefined) => nameOf(S, id);
-  const open = H.values
-    .filter((x) => !evaluate(S, x.desired) && !outOfTouch(S, x))
-    .sort((a, b) => b.importance - a.importance);
-  // The story opens on the wish that the main ending is about.
-  const main = ses.endings.find((e) => e.type === "own")?.goals[0].valueId;
-  const v = open.find((x) => x.id === main) ?? open[0];
+  const v = openWishes(ses, def)[0];
   const lines = [
     `${n(placeOf(S, hero))}。${H.roleWord}の${H.name}は、足を止めた。`,
   ];

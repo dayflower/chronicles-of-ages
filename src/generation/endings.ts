@@ -36,6 +36,7 @@ import {
   prop,
   siteOfPlace,
 } from "./support.ts";
+import { appeal } from "./wishes.ts";
 
 // How somebody fares whom nobody can find is unknown, so nobody can wish them well again yet.
 export const unmet = (S: State, p: string) =>
@@ -98,7 +99,7 @@ export function endingCandidates(S: State, def: Definition, hero: string) {
   const out: EndingDraft[] = [];
   const mine = unmet(S, hero)
     .filter((v) => v.importance >= 20)
-    .sort((a, b) => b.importance - a.importance);
+    .sort((a, b) => appeal(b) - appeal(a));
   const holder = (id: string) => {
     for (const p of ofKind(S, "person")) {
       const v = asPerson(S, p).values.find((x) => x.id === id);

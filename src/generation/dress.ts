@@ -184,7 +184,9 @@ export function nameWorld(b: Builder) {
         e.role === "goods"
           ? namer.unique((k) => `${k ? namer.root() : ""}${e.noun}`)
           : e.role === "spoil"
-            ? namer.unique((k) => `${k ? namer.root() : ""}古い${e.noun}`)
+            ? namer.unique(
+                (k) => `${k ? `${namer.root()}の` : ""}古い${e.noun}`,
+              )
             : namer.relic(e.noun, e.tags),
       );
   }
