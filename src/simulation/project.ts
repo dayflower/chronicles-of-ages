@@ -74,6 +74,7 @@ import type {
   Value,
 } from "../types.ts";
 import { choices, facilityState, known, subjects } from "./actions.ts";
+import { type Bearings, bearings } from "./bearings.ts";
 import { encounterActions } from "./encounters.ts";
 import { chronicle, disclosure, epilogue, historyText } from "./epilogue.ts";
 import { interceptOptions } from "./session.ts";
@@ -132,17 +133,25 @@ export function project(
       battle: battleView(ses, def, ses.battle),
     };
   const events = ses.over ? [] : subjects(ses, def);
-  const view = fieldModel(ses, def, events);
+  const say = bearings(ses, def);
+  const view = fieldModel(ses, def, events, say);
   if (ses.over)
     return {
       ...view,
       mode: "epilogue",
-      epilogue: epilogueView(ses, def),
+      epilogue: epilogueView(ses, def, say),
       disclosure: viewer.disclose
-        ? { ...disclosure(ses, def), chart: fullChart(ses, def, view.hero) }
+        ? {
+            ...disclosureView(ses, def, say),
+            chart: fullChart(ses, def, view.hero),
+          }
         : null,
     };
-  return { ...view, mode: "field", pending: pendingView(ses, def, events) };
+  return {
+    ...view,
+    mode: "field",
+    pending: pendingView(ses, def, events, say),
+  };
 }
 const usable = (s: Subject | undefined) =>
   s ? choices(s).filter((a) => !a.disabled).length : 0;
@@ -177,14 +186,36 @@ function thingView(ses: Session, def: Definition, s: Subject) {
         : null,
   };
 }
-function epilogueView(ses: Session, def: Definition) {
+const chronicleView = (ses: Session, def: Definition, say: Bearings) =>
+  chronicle(ses, def).map((c) => ({ ...c, text: say(c.text) }));
+function epilogueView(ses: Session, def: Definition, say: Bearings) {
   const e = epilogue(ses, def);
   return {
     ...e,
-    people: e.people.map((p) => ({ ...p, look: lookOf(ses.S, p.id) })),
+    text: say(e.text),
+    people: e.people.map((p) => ({
+      ...p,
+      text: say(p.text),
+      look: lookOf(ses.S, p.id),
+    })),
+    places: e.places.map((p) => ({ ...p, text: say(p.text) })),
+    chronicle: chronicleView(ses, def, say),
   };
 }
-function fieldModel(ses: Session, def: Definition, events: Subject[]) {
+function disclosureView(ses: Session, def: Definition, say: Bearings) {
+  const d = disclosure(ses, def);
+  return {
+    ...d,
+    past: d.past.map((t) => say(t)),
+    infos: d.infos.map((t) => say(t)),
+  };
+}
+function fieldModel(
+  ses: Session,
+  def: Definition,
+  events: Subject[],
+  say: Bearings,
+) {
   const S = ses.S,
     hero = def.hero,
     H = asPerson(S, hero),
@@ -261,7 +292,10 @@ function fieldModel(ses: Session, def: Definition, events: Subject[]) {
       ...cardView(def, S, def.cards[c.defId], c.numericUpgrades),
       origin: cardOrigin(S, def, def.cards[c.defId]),
     })),
-    items: to(S, "ownedBy", hero).map((r) => itemView(S, def, r.from, seen)),
+    items: to(S, "ownedBy", hero).map((r) => {
+      const item = itemView(S, def, r.from, seen);
+      return { ...item, text: say(item.text) };
+    }),
     people: peopleViews(ses, def, scope),
     departed,
     bonds: [
@@ -273,7 +307,7 @@ function fieldModel(ses: Session, def: Definition, events: Subject[]) {
       .map((i) => ({
         id: i,
         topic: infoTopic(S, def, i),
-        text: infoText(S, def, i),
+        text: say(infoText(S, def, i)),
         evidence: Boolean(prop(S, i, "evidence")),
         public: Boolean(prop(S, i, "public")),
       })),
@@ -284,12 +318,14 @@ function fieldModel(ses: Session, def: Definition, events: Subject[]) {
         v,
         v.kind === "relic" || v.kind === "office" ? hero : null,
       ),
-      why: [valueReason(S, def, v, hero), ...rememberedText(def, v)]
-        .filter(Boolean)
-        .join("。"),
+      why: say(
+        [valueReason(S, def, v, hero), ...rememberedText(def, v)]
+          .filter(Boolean)
+          .join("。"),
+      ),
     })),
-    chronicle: chronicle(ses, def),
-    endings: endingViews(ses, def, here, seen),
+    chronicle: chronicleView(ses, def, say),
+    endings: endingViews(ses, def, here, seen, say),
     pending: null,
   };
 }
@@ -807,6 +843,7 @@ function endingViews(
   def: Definition,
   here: string,
   seen: Set<string>,
+  say: Bearings,
 ) {
   const S = ses.S;
   return ses.endings
@@ -833,11 +870,13 @@ function endingViews(
         title: endingText(S, def, e),
         satisfied: e.satisfied,
         born: Boolean(e.bornFrom),
-        lost: e.lost ? lostText(S, e.lost) : null,
-        reasons: e.goals.map((g) => sentence(goalReason(S, def, g))),
+        lost: e.lost ? say(lostText(S, e.lost)) : null,
+        reasons: e.goals.map((g) => say(sentence(goalReason(S, def, g)))),
         leaves: leaves.map((x) => ({
           ok: Boolean(evaluate(S, x)),
-          text: hidden(x) ? "まだ見ぬ何かが整っている" : leafText(S, def, x),
+          text: hidden(x)
+            ? "まだ見ぬ何かが整っている"
+            : say(leafText(S, def, x)),
         })),
         where: nameOf(S, e.finalAction.place),
         ready: e.satisfied && here === e.finalAction.place && !ses.over,
@@ -907,7 +946,7 @@ function dealText(a: Action, owner: string) {
     )[a.means.type] ?? "譲ってもらう"
   );
 }
-function personView(ses: Session, def: Definition, s: Subject) {
+function personView(ses: Session, def: Definition, s: Subject, say: Bearings) {
   const S = ses.S,
     of = (...topics: string[]) =>
       s.situations.filter((e) => topics.includes(e.topic)),
@@ -917,9 +956,10 @@ function personView(ses: Session, def: Definition, s: Subject) {
     goods = new Map<string, Action[]>();
   for (const a of of("trade").flatMap((e) => e.actions))
     goods.set(a.target, [...(goods.get(a.target) ?? []), a]);
+  const line = of("talk")[0]?.text;
   return {
-    say: of("talk")[0]?.text ?? null,
-    troubles: troubles.map((e) => ({ text: e.text, actions: acts([e]) })),
+    say: line === undefined ? null : say(line),
+    troubles: troubles.map((e) => ({ text: say(e.text), actions: acts([e]) })),
     talk: [
       ...acts(of("talk", "errand")),
       ...s.help.map((a) => actionView(ses, def, a)),
@@ -1035,28 +1075,34 @@ function introText(ses: Session, def: Definition) {
   }
   return lines.join("");
 }
-function pendingView(ses: Session, def: Definition, events: Subject[]) {
+function pendingView(
+  ses: Session,
+  def: Definition,
+  events: Subject[],
+  say: Bearings,
+) {
   const S = ses.S,
     P = ses.pending,
+    told = new Set<string>(), // one box explains a route once
     n = (id: string | null | undefined) => nameOf(S, id);
   if (!P) return null;
   switch (P.type) {
     case "event": {
       const s = events.find((x) => x.id === P.target);
       if (!s) return null;
-      const intro = P.intro ? introText(ses, def) : null;
+      const intro = P.intro ? say(introText(ses, def), told) : null;
       if (ent(S, s.id).kind === "person")
         return {
           type: "person" as const,
           id: s.id,
           title: withRole(S, s.id),
           intro,
-          ...personView(ses, def, s),
+          ...personView(ses, def, s, (t) => say(t, told)),
         };
       return {
         type: "event" as const,
         title: s.situations[0].title,
-        text: s.situations.map((e) => e.text).join(""),
+        text: say(s.situations.map((e) => e.text).join(""), told),
         intro,
         actions: choices(s).map((a) => actionView(ses, def, a)),
       };
@@ -1070,8 +1116,8 @@ function pendingView(ses: Session, def: Definition, events: Subject[]) {
           .filter((c) => c !== undefined)
           .filter((c) => c.seen || c.public)
           .map((c) => ({
-            text: historyText(ses, def, c),
-            effects: outcomeLines(ses, def, c),
+            text: say(historyText(ses, def, c), told),
+            effects: outcomeLines(ses, def, c).map((t) => say(t, told)),
           })),
         endings: (ses.endingNews ?? []).map((x) => {
           const e = ses.endings.find((y) => y.id === x.id) as SessionEnding;
@@ -1118,7 +1164,10 @@ function pendingView(ses: Session, def: Definition, events: Subject[]) {
       return {
         type: "intercept" as const,
         title: `${n(P.act.who)}が動く`,
-        text: `${n(P.act.who)}が${f.obj}${f.verb("dict")}つもりだ。今なら止められる。`,
+        text: say(
+          `${n(P.act.who)}が${f.obj}${f.verb("dict")}つもりだ。今なら止められる。`,
+          told,
+        ),
         options: interceptOptions(ses, def, P),
       };
     }
