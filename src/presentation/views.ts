@@ -1119,6 +1119,11 @@ export function dialog(vm: FieldModel, ui: UiState, on: Handlers) {
       h("p", { class: "prose" }, P.text),
       h("button", { class: "primary", onclick: on.close }, "旅を始める"),
     );
+  if (P.type === "realize")
+    return box(
+      h("p", { class: "prose" }, P.text),
+      h("button", { class: "primary", onclick: on.close }, "胸に刻む"),
+    );
   if (P.type === "event")
     return box(
       h("p", { class: "prose" }, P.text),

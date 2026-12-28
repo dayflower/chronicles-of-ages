@@ -63,6 +63,7 @@ export const RELATIONS: Record<RelationType, RelationSpec> = {
   kin: { from: ["person"], to: ["person"] },
   memberOf: { from: ["person"], to: ["faction"] },
   knows: { from: ["person"], to: ["info"] },
+  sworn: { from: ["person"], to: ["info"] },
 };
 
 export class OpError extends Error {}

@@ -516,6 +516,7 @@ const MOTIVES: Record<
         fact: "deed",
         change: deed.id,
         disgraces: c,
+        by: c,
         props: { discovered: false, public: false, evidence: false },
       },
       "past",

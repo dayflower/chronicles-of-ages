@@ -230,6 +230,12 @@ export function impossible(S: State, e: Expr): Impossibility | null {
       return { why: "left", id };
     if (key === "missing" && !e[2][1] && S.ents[id].props.sheltered)
       return { why: "sheltered", id };
+    if (["public", "atoned"].includes(key) && e[2][1] && S.ents[id].props.vowed)
+      return { why: "vowed", id };
+    if (key === "kept" && S.ents[id].props.atoned)
+      return { why: "exposed", id };
+    if (["vowed", "kept", "atoned"].includes(key) && S.ents[id].props.public)
+      return { why: "exposed", id };
   }
   const who: Term[] =
     e[0] === "rel"

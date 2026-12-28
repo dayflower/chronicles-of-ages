@@ -97,6 +97,10 @@ const VERB = {
   keep: V("預かる", 5),
   tell: V("知らせる", 1),
   shelter: V("かくまう", 5),
+  bury: V("秘める", 1),
+  ask: V("頼む", 5),
+  erase: V("消す", 5),
+  confess: V("打ち明けさせる", 1),
 };
 export const destination = (d: { ops?: Op[] }) => {
   const o = d.ops?.[0];
@@ -166,6 +170,20 @@ export function frameOf(S: State, def: Definition, d: ChangeDescription) {
       };
     case "shelter":
       return { obj: `${n(d.target)}を`, verb: VERB.shelter };
+    case "vow":
+      return { obj: `${infoTopic(S, def, d.target)}を胸に`, verb: VERB.bury };
+    case "hush":
+      return { obj: `${n(d.person)}に口止めを`, verb: VERB.ask };
+    case "erase":
+      return {
+        obj: `${infoTopic(S, def, d.target)}を示す痕跡を`,
+        verb: VERB.erase,
+      };
+    case "atone":
+      return {
+        obj: `${n(d.person)}に、自ら${infoTopic(S, def, d.target)}を`,
+        verb: VERB.confess,
+      };
     case "slay":
       if (T.kind === "creature")
         return { obj: `${n(d.target)}を`, verb: VERB.hunt };
@@ -377,6 +395,8 @@ export function goalText(
   if (k === "removal") return say(`${n(a)}の座から今の主を`, V("退ける", 1));
   if (k === "justice") return say(`${n(a)}に罪を`, V("償わせる", 1));
   if (k === "rule") return say(`${n(a)}として皆の暮らしを`, V("守る", 5));
+  if (k === "silence") return say(`${n(a)}の罪を胸に`, VERB.bury);
+  if (k === "amends") return say(`${n(a)}に自ら罪を`, VERB.confess);
   if (k === "secret") return say("古い秘密を", V("隠し通す", 5));
   if (k === "grudge")
     return say(`${n(v.reasons[0].who)}の無念を`, V("晴らす", 5));
@@ -551,6 +571,8 @@ export function valueReason(
       const gone = eventOf(def, r.deed);
       return `${holder}の${word ?? "親しい"}${word ? "の" : ""}${n(r.who)}は、${eventNoun(S, eventOf(def, gone.reason.deed))}のあと、ふっつりと姿を消した。どこにいるのか、周りの者は誰も知らない`;
     },
+    dear: () =>
+      `${eventNoun(S, eventOf(def, r.deed))}を招いたのは、${word ? `${holder}の${word}の${n(r.who)}` : `${holder}が大切に思う${n(r.who)}`}だ`,
     suspicion: () =>
       `${n(r.who)}は、${eventNoun(S, def.past.find((x) => x.id === r.deed) as PastChange)}を${holder}のせいだと思い込んでいる`,
   };
@@ -754,6 +776,12 @@ export function leafText(S: State, def: Definition, e: Expr): string {
       return v
         ? `${infoTopic(S, def, id)}が知れ渡っている`
         : `${infoTopic(S, def, id)}が伏せられている`;
+    if (e[1][2] === "vowed")
+      return `${infoTopic(S, def, id)}を、誰にも明かさないと約束している`;
+    if (e[1][2] === "kept")
+      return `${infoTopic(S, def, id)}が、もう誰の口からも漏れない`;
+    if (e[1][2] === "atoned")
+      return `${infoTopic(S, def, id)}が、本人の口から語られている`;
     return (
       (
         {

@@ -1,6 +1,7 @@
 // Stage 5-6: make every ending attainable in principle, then bind the hero, knowledge and growth.
 
 import { eq, evaluate } from "../core/expr.ts";
+import { motiveOf } from "../core/guilt.ts";
 import { gain } from "../core/physics.ts";
 import { newBudget, solve } from "../core/regress.ts";
 import type { Rng } from "../core/rng.ts";
@@ -417,12 +418,14 @@ export function placeKnowledge(b: Builder) {
         if (targetSite && r.chance(0.7) && !asInfo(S, cause).beast)
           b.link("at", cause, targetSite);
       }
+      if (motiveOf(S, cause)) continue; // placeMotives has decided who knows it
       const motive = b.add(
         "info",
         {
           tags: ["motive"],
           fact: "motive",
           change: h.id,
+          by: h.actor,
           props: { discovered: false, public: false, evidence: false },
         },
         "knowledge",

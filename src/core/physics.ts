@@ -9,6 +9,7 @@ import type {
   State,
 } from "../types.ts";
 import { evaluate, facilityNeeds, utility } from "./expr.ts";
+import { secure } from "./guilt.ts";
 import { canonical, compareIds } from "./rng.ts";
 import {
   activePhenomenon,
@@ -75,7 +76,10 @@ export function successors(S: State, office: string, previous: string) {
 // Public disgrace bars a person from office; otherwise two disgraced heirs would swap it forever.
 export const disgraced = (S: State, p: string) =>
   ofKind(S, "info").some(
-    (n) => prop(S, n, "public") && asInfo(S, n).disgraces === p,
+    (n) =>
+      prop(S, n, "public") &&
+      !prop(S, n, "atoned") && // owning up to it leaves them their standing
+      asInfo(S, n).disgraces === p,
   );
 export const willing = (S: State, p: string) => {
   const d = asPerson(S, p).drives;
@@ -205,6 +209,15 @@ export function settle(S: State, def: Rules, log: Diff[], start = 0) {
         const beset = besetBy(S, id).length > 0;
         if (Boolean(prop(S, id, "beset")) !== beset) set(id, "beset", beset);
       }
+    // Once everything is seen to, a promised secret is safe for good.
+    for (const id of ofKind(S, "info"))
+      if (
+        prop(S, id, "vowed") &&
+        !prop(S, id, "kept") &&
+        !prop(S, id, "public") &&
+        secure(S, id)
+      )
+        set(id, "kept", true);
     for (const id of ofKind(S, "facility"))
       if (!ent(S, id).cell) {
         const w = Boolean(evaluate(S, facilityNeeds(S, id)));

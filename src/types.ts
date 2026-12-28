@@ -15,7 +15,8 @@ export type RelationType =
   | "feels"
   | "kin"
   | "memberOf"
-  | "knows";
+  | "knows"
+  | "sworn"; // agreed to keep a fact to themselves
 // An entity ID, '*' for "any", or a variable bound by a quantifier.
 export type Term = string | ["var", string] | ["ref", string];
 export type Comparison = "eq" | "ne" | "lt" | "lte" | "gt" | "gte";
@@ -81,6 +82,10 @@ export interface Props {
   met?: boolean; // the hero has found this missing person and come to terms with them
   word?: boolean; // the hero carries word from them to those who wait
   sheltered?: boolean; // the hero promised never to tell where they are
+  vowed?: boolean; // a fact that the hero promised never to tell
+  kept?: boolean; // a promised secret that nobody is left to give away; derived, see settle()
+  whispers?: number; // how long a promised secret has been in danger
+  atoned?: boolean; // a fact that whoever it blames has told of their own accord
 }
 export type PropKey = keyof Props;
 type WithProps<K extends PropKey> = Props & Required<Pick<Props, K>>;
@@ -136,7 +141,8 @@ export type ReasonType =
   | "vanished"
   | "fled"
   | "stranded"
-  | "hiding";
+  | "hiding"
+  | "dear"; // done by somebody the hero holds dear
 export interface Reason {
   type: ReasonType;
   who?: string | null;
@@ -175,7 +181,10 @@ export type ValueKind =
   | "prize" // obtain an item one has never owned
   | "founding" // bring a facility that has never run into operation
   | "avenge" // see the beast dead that killed somebody close
-  | "reunion"; // find somebody who has gone missing
+  | "reunion" // find somebody who has gone missing
+  | "shield" // see no harm come to somebody dear over what they did
+  | "silence" // promise them never to tell
+  | "amends"; // move them to tell it themselves
 export interface Value {
   id: string;
   kind: ValueKind;
@@ -331,6 +340,7 @@ export interface Info extends EntityBase {
   kind: "info";
   fact: Fact;
   disgraces?: string | null;
+  by?: string; // the person who did what the fact explains
   props: WithProps<"discovered" | "public" | "evidence">;
   change?: string;
   beast?: string; // released by the change that this fact explains
@@ -503,6 +513,12 @@ export type ChangeKind =
   | "entrust" // take word from them
   | "assure" // deliver that word
   | "shelter"
+  | "vow" // promise a culprit never to tell
+  | "hush" // ask somebody who knows to keep it to themselves
+  | "erase" // remove the traces of a deed
+  | "murmur" // a secret begins to get about
+  | "leak" // it comes out after all
+  | "atone" // move a culprit to tell it themselves
   | "finalize";
 // What the language layer needs to know about any change, past, proposed or done.
 export interface ChangeDescription {
@@ -706,7 +722,9 @@ export type EndingType =
   | "truth"
   | "other"
   | "shared"
-  | "rule";
+  | "rule"
+  | "silence"
+  | "amends";
 export interface EndingDraft {
   type: EndingType;
   condition: Expr;
@@ -1059,7 +1077,7 @@ export interface SessionEnding
   title?: string;
 }
 export interface Impossibility {
-  why: "dead" | "gone" | "exposed" | "left" | "sheltered";
+  why: "dead" | "gone" | "exposed" | "left" | "sheltered" | "vowed";
   id: string;
 }
 export interface EndingNews {
@@ -1101,7 +1119,13 @@ export interface PreparePending {
   onWin: BattleGoal;
   battleId: string;
 }
+// The hero has just learned that somebody dear did it.
+export interface RealizePending {
+  type: "realize";
+  info: string;
+}
 export type Pending =
+  | RealizePending
   | { type: "opening" }
   | EventPending
   | OfferPending

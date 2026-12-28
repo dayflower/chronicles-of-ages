@@ -1,6 +1,13 @@
 // Builds what the hero can do here from observable facts: legal changes x means x price.
 
 import { and, conjuncts, eq, evaluate, explain } from "../core/expr.ts";
+import {
+  confides,
+  dilemmas,
+  motiveOf,
+  threatsTo,
+  unsettled,
+} from "../core/guilt.ts";
 import { gain, hypothetical, seeksOffice } from "../core/physics.ts";
 import { canonical, derive } from "../core/rng.ts";
 import {
@@ -77,6 +84,7 @@ import type {
   Subject,
   Terms,
 } from "../types.ts";
+import { weigh } from "./losses.ts";
 
 export interface Context {
   S: State;
@@ -205,6 +213,7 @@ export function cheapestOffer(
     (n) =>
       known(S, n) &&
       !prop(S, n, "public") &&
+      !hushed(S, n) &&
       !has(S, "knows", who, n) &&
       ["cause", "motive", "means", "law"].includes(asInfo(S, n).fact),
   );
@@ -271,7 +280,7 @@ const leverageOn = (S: State, p: string) =>
   ofKind(S, "info").find(
     (n) =>
       known(S, n) &&
-      !prop(S, n, "public") &&
+      unsettled(S, n) &&
       asInfo(S, n).disgraces === p &&
       (prop(S, n, "evidence") || asInfo(S, n).fact === "deed"),
   );
@@ -290,37 +299,26 @@ const authorityOver = (
     );
   });
 
-// Whoever wants a beast dead loses that chance for good once it has left.
-function lostVengeance(
-  S: State,
-  hero: string,
-  beast: string,
-  seen: Set<string>,
-) {
-  const n = nameOf(S, beast);
-  return ofKind(S, "person").flatMap((p) =>
-    alive(S, p) && (p === hero || seen.has(p))
-      ? asPerson(S, p)
-          .values.filter((v) => v.kind === "avenge" && v.about === beast)
-          .map((v) => {
-            const dead = nameOf(S, v.reasons[0].who);
-            return p === hero
-              ? `${n}が去れば、${dead}の仇は二度と討てない`
-              : `${n}が去れば、${nameOf(S, p)}は${dead}の仇を討てなくなる`;
-          })
-      : [],
-  );
-}
 function forecast(S: State, def: Definition, ops: Op[], seen: Set<string>) {
   // direct, foreseeable effects on things the hero knows about
+  const losses = weigh(S, def, seen),
+    direct = ops.some((o) => "type" in o && o.type === "heldBy");
   return (
     hypothetical(S, def, ops, (log) => {
-      const out: (string | null)[] = [],
-        warnings: string[] = [];
+      const out: (string | null)[] = [];
       for (const d of log) {
+        // An office that changes hands as a consequence, not by the act itself.
+        if (d.k === "rel" && !direct && d.before?.type === "heldBy") {
+          const { from: o, to: p } = d.before;
+          if (
+            seen.has(o) &&
+            seen.has(p) &&
+            alive(S, p) &&
+            !has(S, "heldBy", o, p)
+          )
+            out.unshift(`${nameOf(S, p)}が${nameOf(S, o)}の座を追われる`);
+        }
         if (d.k !== "prop") continue;
-        if (d.key === "left" && d.after)
-          warnings.push(...lostVengeance(S, def.hero, d.id, seen));
         if (!seen.has(d.id) || isLost(S, d.id)) continue;
         const n = nameOf(S, d.id),
           after = prop(S, d.id, d.key);
@@ -341,7 +339,10 @@ function forecast(S: State, def: Definition, ops: Op[], seen: Set<string>) {
       }
       return {
         effects: [...new Set(out.filter((x) => x !== null))].slice(0, 4),
-        warnings,
+        // The effects already say who has to leave an office.
+        warnings: losses().filter(
+          (x) => !out.includes(x.replace(/を失う$/, "を追われる")),
+        ),
       };
     }) ?? null
   );
@@ -789,6 +790,31 @@ export function situations(
         38,
       );
     }
+  for (const i of ofKind(S, "info"))
+    if (
+      prop(S, i, "vowed") &&
+      !prop(S, i, "public") &&
+      one(S, "at", i) === here
+    )
+      add(
+        i,
+        "trace",
+        "消し残された痕跡",
+        `${infoTopic(S, def, i)}を示す痕跡が、まだ残っている。誰かが気づけば、約束は守れなくなる。`,
+        [
+          {
+            kind: "erase",
+            target: i,
+            delta: { kind: "erase", target: i },
+            ops: [{ op: "unlink", type: "at", from: i, to: "*" }],
+            means: { type: "direct" },
+            label: "痕跡を消す",
+            effects: ["ここから真相が漏れることはなくなる"],
+            notes: [],
+          },
+        ],
+        40,
+      );
   const isCoreHere = (i: string) => {
     const { role, of } = asItem(S, i);
     return role === "core" && of !== undefined && placeOf(S, of) === here;
@@ -852,8 +878,8 @@ function lairActions(ctx: Context, c: string): ActionDraft[] {
     n = nameOf(S, c),
     slay: Op = { op: "set", id: c, key: "alive", value: false },
     leave: Op = { op: "set", id: c, key: "left", value: true },
-    notes = lostVengeance(S, def.hero, c, seen),
     gentle = heroCap(S, def, "calm");
+  const kill = forecast(S, def, [slay], seen);
   const out: ActionDraft[] = [
     {
       kind: "slay",
@@ -863,8 +889,8 @@ function lairActions(ctx: Context, c: string): ActionDraft[] {
       means: { type: "force", with: c },
       battle: c,
       label: `${n}に戦いを挑む`,
-      effects: forecast(S, def, [slay], seen)?.effects ?? [],
-      notes: ["道中の獣よりも手強い"],
+      effects: kill?.effects ?? [],
+      notes: ["道中の獣よりも手強い", ...(kill?.warnings ?? [])],
     },
     ...bindMeans(ctx, {
       kind: "slay",
@@ -873,7 +899,10 @@ function lairActions(ctx: Context, c: string): ActionDraft[] {
       ops: [slay],
     }),
   ];
-  const effects = forecast(S, def, [leave], seen)?.effects ?? [];
+  const { effects, warnings: notes } = forecast(S, def, [leave], seen) ?? {
+    effects: [],
+    warnings: [],
+  };
   if (gentle)
     out.push({
       kind: "soothe",
@@ -1139,7 +1168,7 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
           evidence: !own && asInfo(S, i).fact !== "means",
         },
       ];
-    if (own && asInfo(S, i).fact !== "motive") continue; // nobody volunteers their own disgrace
+    if (!confides(S, q, i)) continue;
     const guard = own ? 25 : Math.round((1 - e.drives.empathy) * 14);
     if (like >= guard)
       talk.push({
@@ -1185,11 +1214,13 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
       ? e.suspects
       : null;
   if (wronged) talk.push(...clearSuspicion(ctx, q, wronged));
+  if (free) talk.push(...confront(ctx, q));
+  talk.push(...hush(ctx, q));
   for (const i of ofKind(S, "info"))
     if (
       known(S, i) &&
       i !== wronged?.info && // told together with the plea to make up
-      !prop(S, i, "public") &&
+      unsettled(S, i) &&
       ["cause", "deed"].includes(asInfo(S, i).fact) &&
       !has(S, "knows", q, i) &&
       free
@@ -1207,31 +1238,42 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
             { op: "link", type: "knows", from: q, to: i },
             { op: "feel", from: q, to: h.actor, delta: -40 },
             { op: "feel", from: q, to: hero, delta: 8 },
+            ...betrayal(S, hero, i, "tell").ops,
           ],
           means: { type: "direct" },
           label: `${name}に${infoTopic(S, def, i)}を伝える`,
           effects: [`${name}の${n(h.actor)}を見る目が変わる`],
-          notes: [],
+          notes: betrayal(S, hero, i, "tell").notes,
         });
     }
   for (const i of ofKind(S, "info"))
     if (
       free &&
       known(S, i) &&
-      !prop(S, i, "public") &&
+      unsettled(S, i) &&
       ["cause", "deed"].includes(asInfo(S, i).fact) &&
       asInfo(S, i).disgraces &&
       (prop(S, i, "evidence") || like >= 30) &&
       asInfo(S, i).disgraces !== q
     ) {
+      const culprit = n(asInfo(S, i).disgraces),
+        cost = betrayal(S, hero, i, "publish"),
+        ops: Op[] = [
+          { op: "reveal", id: i, discovered: true, public: true },
+          ...cost.ops,
+        ],
+        outlook = forecast(S, def, ops, ctx.seen);
+      const effects = outlook?.effects ?? [];
       talk.push({
         kind: "publish",
         target: i,
-        ops: [{ op: "reveal", id: i, discovered: true, public: true }],
+        ops,
         means: { type: "direct" },
         label: `${name}を通じ、${infoTopic(S, def, i)}を公にする`,
-        effects: [`${n(asInfo(S, i).disgraces)}の立場が危うくなる`],
-        notes: [],
+        effects: effects.some((x) => x.startsWith(`${culprit}が`))
+          ? effects
+          : [`${culprit}の立場が危うくなる`, ...effects],
+        notes: [...cost.notes, ...(outlook?.warnings ?? [])],
       });
       break;
     }
@@ -1239,8 +1281,12 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
     def.past.find((h) => h.id === asInfo(S, i).change);
   const isMotive = (i: string) =>
     asInfo(S, i).fact === "motive" && pastOf(i)?.victim === q;
-  const first = ofKind(S, "info").find(isMotive);
-  const h = first && known(S, first) ? pastOf(first) : undefined;
+  // One person may have been wronged more than once.
+  const first = ofKind(S, "info").find((i) => {
+    const by = isMotive(i) && known(S, i) && pastOf(i)?.actor;
+    return by && alive(S, by) && feels(S, q, by) < 20 && !hushed(S, i);
+  });
+  const h = first ? pastOf(first) : undefined;
   if (free && h?.actor) {
     const v = e.values.find((x) => x.id === h.valueId),
       now = feels(S, q, h.actor);
@@ -1802,6 +1848,204 @@ function backing({ S, def }: Context, ses: Session, q: string): ActionDraft[] {
       } satisfies ActionDraft;
     });
 }
+// Whether a promise keeps the hero from speaking of what a fact is about.
+const hushed = (S: State, i: string) =>
+  ofKind(S, "info").some(
+    (x) => prop(S, x, "vowed") && asInfo(S, x).change === asInfo(S, i).change,
+  );
+const atStake = (S: State, hero: string, info: string) =>
+  dilemmas(S, hero).some((x) => x.info === info);
+
+// Speaking of what somebody dear did costs their trust, more so when everybody hears of it.
+function betrayal(
+  S: State,
+  hero: string,
+  info: string,
+  how: "publish" | "tell",
+): { ops: Op[]; notes: string[] } {
+  const { by } = asInfo(S, info);
+  if (!by || !atStake(S, hero, info)) return { ops: [], notes: [] };
+  return {
+    ops: [
+      { op: "feel", from: by, to: hero, delta: how === "publish" ? -60 : -30 },
+    ],
+    notes: [
+      how === "publish"
+        ? `${nameOf(S, by)}に深く恨まれる`
+        : `${nameOf(S, by)}の信頼を損なう`,
+    ],
+  };
+}
+
+// Facing somebody dear with what they did. What becomes of the matter is settled here for good.
+function confront(ctx: Context, q: string): ActionDraft[] {
+  const { S, def, seen } = ctx,
+    { hero } = def,
+    name = nameOf(S, q);
+  return dilemmas(S, hero)
+    .filter((x) => x.culprit === q && known(S, x.info) && unsettled(S, x.info))
+    .flatMap(({ info, wish }) => {
+      const topic = infoTopic(S, def, info),
+        draft = (kind: "vow" | "atone") => ({
+          kind,
+          target: info,
+          delta: { kind, target: info, person: q },
+          person: q,
+        });
+      const waiting = ofKind(S, "person").filter(
+        (p) =>
+          p !== hero &&
+          alive(S, p) &&
+          !seen.has(p) && // the others are named by the forecast
+          asPerson(S, p).values.some(
+            (v) => v.kind === "truth" && v.about === info,
+          ),
+      );
+      const promise: Op[] = [
+          { op: "set", id: info, key: "vowed", value: true },
+          { op: "feel", from: q, to: hero, delta: 40 },
+        ],
+        losses = (ops: Op[]) => forecast(S, def, ops, seen);
+      const blaming = ofKind(S, "person").filter(
+        (p) =>
+          alive(S, p) &&
+          asPerson(S, p).suspects?.info === info &&
+          feels(S, p, asPerson(S, p).suspects?.who as string) < 25,
+      );
+      const motive = motiveOf(S, info),
+        trust = feels(S, q, hero) >= 45,
+        debate = heroCap(S, def, "debate");
+      const confession: Op[] = [
+          { op: "set", id: info, key: "atoned", value: true },
+          { op: "reveal", id: info, discovered: true, public: true },
+          // Those who blamed somebody else hear it from the one who did it.
+          ...blaming.map((p): Op => {
+            const who = asPerson(S, p).suspects?.who as string;
+            return {
+              op: "feel",
+              from: p,
+              to: who,
+              delta: 25 - feels(S, p, who),
+            };
+          }),
+        ],
+        outcome = losses(confession);
+      const out: ActionDraft[] = [
+        {
+          ...draft("vow"),
+          ops: promise,
+          means: { type: "direct" },
+          label: `${topic}を、誰にも明かさないと約束する`,
+          effects: [`${name}の深い信頼を得る`],
+          notes: [
+            "取り返しはつかない",
+            "ほかに事情を知る者や痕跡があれば、放っておくといずれ漏れる",
+            ...(losses(promise)?.warnings ?? []),
+            ...(wish.kind === "peace" && !evaluate(S, wish.desired)
+              ? ["真相を告げて、自分への疑いを解くことはできなくなる"]
+              : []),
+            ...blaming.flatMap((p) => {
+              const who = asPerson(S, p).suspects?.who as string;
+              return who !== hero && seen.has(p) && seen.has(who)
+                ? [
+                    `${nameOf(S, p)}は、${nameOf(S, who)}の仕業だと思い込んだままになる`,
+                  ]
+                : [];
+            }),
+            ...(waiting.length
+              ? ["真相を待つ誰かの願いは、二度と叶わない"]
+              : []),
+          ],
+        },
+        {
+          ...draft("atone"),
+          ops: confession,
+          means:
+            trust || !debate
+              ? { type: "consent", with: q }
+              : { type: "debate", with: q, via: "art:debate" },
+          label: `${name}に、自ら${topic}を打ち明けるよう説く`,
+          effects: [
+            `${topic}が知れ渡る`,
+            ...blaming
+              .filter((p) => seen.has(p))
+              .map(
+                (p) =>
+                  `${nameOf(S, p)}が${nameOf(S, asPerson(S, p).suspects?.who)}を許す`,
+              ),
+            ...(outcome?.effects ?? []),
+          ],
+          notes: [
+            `自ら語れば、${name}は今の立場を失わずに済む`,
+            ...(outcome?.warnings ?? []),
+          ],
+          ...(!motive || !known(S, motive)
+            ? { disabled: `${name}がなぜそうしたのか、まだ分かっていない` }
+            : trust || debate
+              ? {}
+              : { disabled: `${name}はまだ、そこまで心を開いていない` }),
+        },
+      ];
+      return out;
+    });
+}
+// Asking somebody who knows to keep it to themselves, as the hero has promised to.
+function hush({ S, def }: Context, q: string): ActionDraft[] {
+  const name = nameOf(S, q),
+    like = feels(S, q, def.hero);
+  return ofKind(S, "info")
+    .filter(
+      (i) =>
+        prop(S, i, "vowed") &&
+        !prop(S, i, "public") &&
+        threatsTo(S, i).people.includes(q),
+    )
+    .map((info): ActionDraft => {
+      const act = `${infoTopic(S, def, info)}を黙っていてほしいと${name}に頼む`,
+        base = {
+          kind: "hush" as const,
+          target: info,
+          person: q,
+          delta: { kind: "hush" as const, target: info, person: q },
+          effects: [`${name}の口から漏れることはなくなる`],
+          notes: [],
+          consent: q,
+        },
+        swear: Op = { op: "link", type: "sworn", from: q, to: info };
+      if (like >= 30 || feels(S, q, asInfo(S, info).by as string) >= 45)
+        return {
+          ...base,
+          ops: [swear],
+          means: { type: "consent", with: q },
+          label: act,
+        };
+      if (heroCap(S, def, "debate"))
+        return {
+          ...base,
+          ops: [swear],
+          means: { type: "debate", with: q, via: "art:debate" },
+          label: `理を説いて、${act}`,
+        };
+      const o = cheapestOffer(
+        S,
+        def,
+        q,
+        Math.max(5, Math.round((30 - like) * 0.8)),
+      );
+      return {
+        ...base,
+        ops: [...o.ops, swear],
+        means: { type: "bargain", with: q },
+        label: o.unaffordable ? act : `${o.text}、${act}`,
+        ...termsOf(o, act),
+        ...(o.unaffordable
+          ? {
+              disabled: `${name}は黙っている代わりに、信頼か、${o.text}を求めている`,
+            }
+          : {}),
+      };
+    });
+}
 // Ways to make up with somebody who blames the wrong person: the truth, what they lost, or amends.
 function clearSuspicion(
   { S, def }: Context,
@@ -1827,8 +2071,11 @@ function clearSuspicion(
   };
   const forgive: Op = { op: "feel", from: q, to: who, delta: 25 - now };
   const plea = own ? "疑いを解く" : `${nameOf(S, who)}への疑いを解く`;
-  const out: ActionDraft[] = [];
-  if (known(S, info))
+  const out: ActionDraft[] = [],
+    cost = prop(S, info, "public")
+      ? { ops: [], notes: [] }
+      : betrayal(S, hero, info, "tell");
+  if (known(S, info) && !prop(S, info, "vowed"))
     out.push({
       ...base,
       ops: [
@@ -1839,7 +2086,9 @@ function clearSuspicion(
         ...(h?.actor && h.actor !== q
           ? [{ op: "feel", from: q, to: h.actor, delta: -40 } as Op]
           : []),
+        ...cost.ops,
       ],
+      notes: cost.notes,
       means: { type: "direct" },
       label: `${name}に${infoTopic(S, def, info)}を伝え、${plea}`,
     });
@@ -1850,7 +2099,36 @@ function clearSuspicion(
       means: { type: "direct" },
       label: `もう済んだことだと${name}に語りかけ、${own ? "和解する" : `${nameOf(S, who)}との和解を勧める`}`,
     });
-  if (own && !known(S, info)) {
+  // Bound by a promise, the hero can still put an end to a false suspicion, though not with the truth.
+  if (known(S, info) && prop(S, info, "vowed") && !prop(S, info, "public")) {
+    const debate = heroCap(S, def, "debate"),
+      trusted = feels(S, q, hero) >= 40;
+    if (!own)
+      out.push({
+        ...base,
+        ops: [forgive, { op: "feel", from: q, to: hero, delta: -60 }],
+        means: { type: "direct" },
+        label: `${event}は自分のせいだと${name}に告げ、${plea}`,
+        notes: [
+          "身に覚えのない罪を、自分のこととして背負う",
+          `${name}に深く恨まれる`,
+        ],
+      });
+    out.push({
+      ...base,
+      ops: [forgive],
+      means: trusted
+        ? { type: "consent", with: q }
+        : { type: "debate", with: q, via: "art:debate" },
+      label: `${event}は誰のせいでもなかったと${name}に言い聞かせ、${plea}`,
+      notes: [`${name}に嘘をつくことになる`],
+      ...(trusted || debate
+        ? {}
+        : { disabled: `${name}は、あなたの言葉をまだ信じない` }),
+    });
+  }
+  // The blame can also be taken on for the sake of whoever really did it.
+  if (own && (!known(S, info) || atStake(S, hero, info))) {
     const o = cheapestOffer(S, def, q, Math.round((25 - now) * 1.2)),
       act = `${event}を詫び、${name}と和解する`;
     out.push({
@@ -1859,7 +2137,12 @@ function clearSuspicion(
       means: { type: "bargain", with: q },
       consent: q,
       label: o.unaffordable ? act : `${o.text}、${act}`,
-      notes: ["身に覚えのない罪を、自分のこととして背負う"],
+      notes: [
+        "身に覚えのない罪を、自分のこととして背負う",
+        ...(known(S, info)
+          ? [`${nameOf(S, asInfo(S, info).by)}の名は出さない`]
+          : []),
+      ],
       ...termsOf(o, act),
       ...(o.unaffordable ? { disabled: `${name}は${o.text}を求めている` } : {}),
     });

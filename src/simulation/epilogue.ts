@@ -5,9 +5,11 @@ import {
   alive,
   asCreature,
   asFacility,
+  asInfo,
   asPerson,
   ent,
   feels,
+  has,
   isFree,
   isLost,
   isMissing,
@@ -25,6 +27,7 @@ import {
   endingText,
   goalText,
   infoText,
+  infoTopic,
   nameOf,
   phrase,
   reasonText,
@@ -37,6 +40,7 @@ import type {
   MeansType,
   Session,
   SessionEnding,
+  State,
 } from "../types.ts";
 import { neverRan } from "./actions.ts";
 
@@ -101,6 +105,7 @@ export function epilogue(ses: Session, def: Definition) {
       else if (met)
         lines.push(`${name}は、${n(placeOf(S, p))}に帰り、再び人々と暮らした`);
       else lines.push(`${name}は、${n(placeOf(S, p))}で日々を送った`);
+      lines.push(...aftermath(ses, def, p));
       const got = asPerson(S, p)
         .values.filter(
           (v) =>
@@ -174,11 +179,96 @@ export function epilogue(ses: Session, def: Definition) {
     });
   return {
     title: endingText(S, def, e, "past"),
-    text: `${n(hero)}は、${endingText(S, def, e, "past")}。${n(placeOf(S, hero))}で、その行方を見届けた。`,
+    text: `${n(hero)}は、${endingText(S, def, e, "past")}。${n(placeOf(S, hero))}で、その行方を見届けた。${affairs(
+      S,
+      hero,
+    )
+      .map(({ info, by }) => sentence(burden(S, def, info, by)))
+      .join("")}`,
     people,
     places,
     chronicle: chronicle(ses, def),
   };
+}
+// The deeds of people dear to the hero that the hero has found out about.
+const affairs = (S: State, hero: string) =>
+  asPerson(S, hero).values.flatMap((v) =>
+    v.kind === "shield"
+      ? [{ info: v.reasons[0].info as string, by: v.about }]
+      : [],
+  );
+// Somebody who blamed another for the deed and has been told whose it was.
+const accuserOf = (S: State, info: string) =>
+  ofKind(S, "person").find(
+    (q) => asPerson(S, q).suspects?.info === info && has(S, "knows", q, info),
+  );
+// What the hero is left with after deciding, or not deciding, about such a deed.
+function burden(S: State, def: Definition, info: string, by: string) {
+  const hero = nameOf(S, def.hero),
+    name = nameOf(S, by),
+    { vowed, kept, atoned, public: told } = asInfo(S, info).props;
+  if (vowed && told)
+    return `${name}と交わした約束を、${hero}は守りきれなかった。口にしたのは自分ではないと、何度も己に言い聞かせた`;
+  if (vowed && !kept)
+    return `${name}と交わした約束を、${hero}自身は破らなかった。だが、${infoTopic(S, def, info)}を知る手がかりはまだ残っていて、いつ漏れるとも知れなかった`;
+  if (vowed)
+    return `${name}と交わした約束を、${hero}は生涯破らなかった。${infoTopic(S, def, info)}は、その胸にしまわれたままになった`;
+  if (atoned)
+    return `${name}が自ら語り終えるまで、${hero}はそのそばを離れなかった`;
+  if (told)
+    return `${name}の罪を明かしたのが正しかったのか、${hero}は折にふれて思い返した`;
+  const accuser = accuserOf(S, info);
+  if (accuser)
+    return `${nameOf(S, accuser)}に真相を告げたことを、${hero}は${name}にうまく話せずにいた`;
+  return `${infoTopic(S, def, info)}を知っていることを、${hero}はついに${name}に切り出せなかった`;
+}
+// What such a deed, and the hero's way of dealing with it, left behind in somebody's life.
+function aftermath(ses: Session, def: Definition, p: string) {
+  const S = ses.S,
+    out: string[] = [];
+  for (const { info, by } of affairs(S, def.hero)) {
+    const { vowed, kept, atoned, public: told } = asInfo(S, info).props,
+      topic = infoTopic(S, def, info),
+      { suspects, values } = asPerson(S, p);
+    if (p === by) {
+      const accuser = accuserOf(S, info);
+      if (atoned)
+        out.push("自らの行いを打ち明けたあと、少しずつ信頼を取り戻していった");
+      else if (told) {
+        const lost = ses.history
+          .flatMap((h) => h.diff)
+          .find(
+            (d) =>
+              d.key.startsWith("heldBy:") &&
+              d.key.endsWith(`>${p}`) &&
+              !d.after,
+          );
+        const office = lost?.key.slice("heldBy:".length).split(">")[0];
+        out.push(
+          office && one(S, "heldBy", office) !== p
+            ? `行いが知れ渡り、${nameOf(S, office)}の座を失った`
+            : "行いが知れ渡り、それまでと同じようには暮らせなかった",
+        );
+      } else if (vowed && !kept)
+        out.push("いつ行いが知れ渡るかと、怯えながら暮らした");
+      else if (vowed)
+        out.push("救われたことへの感謝と、消えない負い目を抱え続けた");
+      else if (accuser)
+        out.push(`${nameOf(S, accuser)}の恨みを、一身に受けることになった`);
+    } else if (vowed && !told) {
+      if (has(S, "sworn", p, info))
+        out.push(`${topic}については、最後まで口をつぐんでいた`);
+      if (values.some((v) => v.kind === "truth" && v.about === info))
+        out.push(`${topic}を尋ね続けたが、答えを知ることはなかった`);
+      if (suspects?.info === info)
+        out.push(
+          feels(S, p, suspects.who) >= 20
+            ? `${nameOf(S, suspects.who)}を許したが、それが濡れ衣だったとは知らないままだった`
+            : `${nameOf(S, suspects.who)}への疑いを、最後まで解かなかった`,
+        );
+    }
+  }
+  return out;
 }
 // Those the hero has met who never learned what became of a missing person.
 const missedBy = (ses: Session, m: string, hero: string) =>
@@ -241,6 +331,12 @@ export function historyText(ses: Session, def: Definition, c: Change) {
     c.diff.some((d) => d.key === `${c.target}.entrusted` && d.after)
   )
     t = `${n(def.hero)}が、持ち主に届けようと${n(c.target)}を預かった`;
+  else if (c.kind === "murmur")
+    t = `${infoTopic(S, def, c.target as string)}が、人の口にのぼり始めた`;
+  else if (c.kind === "leak")
+    t = c.diff.some((d) => d.key.startsWith("knows:"))
+      ? `${n(c.actor)}が残された痕跡に気づき、${infoTopic(S, def, c.target as string)}が知れ渡った`
+      : `${n(c.actor)}の口から、${infoTopic(S, def, c.target as string)}が漏れた`;
   else if (c.kind === "tell") t = `${n(def.hero)}が、知り得たことを伝えた`;
   else if (c.kind === "drive") t = `${n(def.hero)}が${n(c.target)}を退けた`;
   else if (

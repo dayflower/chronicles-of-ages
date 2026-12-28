@@ -137,6 +137,10 @@ export function scoreWorld(def: Definition) {
     fetch: "search",
     assure: "search",
     publish: "truth",
+    vow: "truth",
+    hush: "truth",
+    erase: "truth",
+    atone: "truth",
     learn: "truth",
   };
   const family = new Set([...kinds].map((k) => FAMILY[k] ?? k));

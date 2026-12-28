@@ -25,6 +25,7 @@ import {
   parts,
   rel,
 } from "./expr.ts";
+import { ashamed, motiveOf, threatsTo, unsettled } from "./guilt.ts";
 import {
   alive,
   asCreature,
@@ -315,6 +316,51 @@ function sendAway(S: State, id: string): Writer[] {
   return out;
 }
 
+// Ways to deal with a culprit in person: promise never to tell, or move them to tell it themselves.
+function settleGuilt(S: State, info: string, key: "vowed" | "atoned") {
+  const { by } = asInfo(S, info),
+    motive = motiveOf(S, info);
+  if (!by || !alive(S, by) || !unsettled(S, info)) return [];
+  if (key === "atoned" && !motive) return [];
+  const inReach: Expr[] = [
+    ...(one(S, "confinedIn", by) ? [not(rel("confinedIn", by))] : []),
+    ...safe(S, by),
+    ["known", info],
+  ];
+  const extra = { person: by, site: placeOf(S, by) };
+  return key === "vowed"
+    ? [delta(S, "vow", null, info, [setOp(info, key, true)], inReach, extra)]
+    : [
+        delta(
+          S,
+          "atone",
+          null,
+          info,
+          [
+            setOp(info, key, true),
+            { op: "reveal", id: info, discovered: true, public: true },
+          ],
+          [...inReach, ["known", motive as string]],
+          extra,
+        ),
+      ];
+}
+
+// Keeping a promise of silence takes more than the promise: whoever knows has to agree, and traces have to go.
+function keepSecret(S: State, info: string): Writer[] {
+  if (prop(S, info, "public")) return [];
+  const { people, trace } = threatsTo(S, info);
+  return [
+    {
+      expand: and(
+        eq(info, "vowed", true),
+        ...people.map((p) => rel("sworn", p, info)),
+        ...(trace ? [not(rel("at", info))] : []),
+      ),
+    },
+  ];
+}
+
 // Goals never contain bound variables here: quantifiers are expanded by subst first.
 export function writers(S: State, e: Expr): Writer[] {
   if (e[0] === "gte" && e[1][0] === "prop" && e[1][2] === "capacity") {
@@ -406,6 +452,10 @@ export function writers(S: State, e: Expr): Writer[] {
         ...comeToTerms(S, id).filter((w) => w.kind === "fetch"),
       ];
     }
+    if ((key === "vowed" || key === "atoned") && want)
+      return settleGuilt(S, id, key);
+    if (key === "kept" && want) return keepSecret(S, id);
+    if (key === "public" && want && prop(S, id, "vowed")) return [];
     if (key === "public" && want)
       return [
         delta(
@@ -425,7 +475,7 @@ export function writers(S: State, e: Expr): Writer[] {
     const knowers = to(S, "knows", id).filter(
         (r) => alive(S, r.from) && !isMissing(S, r.from),
       ),
-      willing = knowers.filter((r) => asInfo(S, id).disgraces !== r.from);
+      willing = knowers.filter((r) => !ashamed(S, r.from, id));
     const near = [
       ...(willing.length ? willing : knowers) // nobody volunteers their own disgrace
         .map((r) => placeOf(S, r.from)),
@@ -495,6 +545,18 @@ export function writers(S: State, e: Expr): Writer[] {
   if (a[0] !== "rel") return [];
   const [, type, x, y] = a as ["rel", RelationType, string, string];
   if (neg) {
+    if (type === "at" && ent(S, x).kind === "info")
+      return [
+        delta(
+          S,
+          "erase",
+          null,
+          x,
+          [{ op: "unlink", type, from: x, to: "*" }],
+          [eq(x, "vowed", true)],
+          { site: one(S, "at", x) },
+        ),
+      ];
     if (type === "confinedIn") {
       const c = one(S, "confinedIn", x);
       return c ? [{ expand: eq(c, "sealed", false) }] : [];
@@ -540,6 +602,18 @@ export function writers(S: State, e: Expr): Writer[] {
         : [];
     return [...more, ...allotments(S, x, y)];
   }
+  if (type === "sworn")
+    return [
+      delta(
+        S,
+        "hush",
+        null,
+        y,
+        [{ op: "link", type, from: x, to: y }],
+        [eq(y, "vowed", true), ...safe(S, x)],
+        { person: x, site: placeOf(S, x) },
+      ),
+    ];
   if (type === "staffs")
     return isStaffable(S, x)
       ? [

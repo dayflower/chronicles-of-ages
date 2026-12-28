@@ -54,7 +54,13 @@ import {
   placeKnowledge,
 } from "./solution.ts";
 import { buildFunctions, buildPeople, buildPlaces } from "./structure.ts";
-import { buildWishes, FORWARD, placeWitnesses, witnesses } from "./wishes.ts";
+import {
+  buildWishes,
+  FORWARD,
+  placeMotives,
+  placeWitnesses,
+  witnesses,
+} from "./wishes.ts";
 
 export const CANDIDATES = 8;
 const REPAIRS = 3;
@@ -66,6 +72,10 @@ function discovery(b: Builder) {
   for (const e of b.def.endings) {
     if (e.type === "own" && FORWARD.includes(e.goals[0].kind)) {
       e.discoverWhen = ["const", true]; // what the hero longs for is no secret to the hero
+      continue;
+    }
+    if (e.type === "silence" || e.type === "amends") {
+      e.discoverWhen = ["known", e.goals[0].reasons[0].info as string];
       continue;
     }
     const h = b.def.past.find((x) => x.id === e.cause);
@@ -104,6 +114,7 @@ export function buildCandidate(
   settleBeasts(b);
   settleMissing(b);
   placeWitnesses(b);
+  placeMotives(b);
   addBypass(b);
   ensureEndings(b);
   offerMercy(b);

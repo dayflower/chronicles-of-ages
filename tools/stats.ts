@@ -8,6 +8,7 @@ import {
   workerData,
 } from "node:worker_threads";
 import { normalize } from "../src/core/expr.ts";
+import { dilemmas } from "../src/core/guilt.ts";
 import { canonical, derive } from "../src/core/rng.ts";
 import { GENERATOR_VERSION } from "../src/core/version.ts";
 import { generate } from "../src/generation/generate.ts";
@@ -82,6 +83,13 @@ function measure(w: number) {
     absences: ents.flatMap((e) =>
       e.kind === "person" && e.absence ? [e.absence.why] : [],
     ),
+    // Whether somebody dear to the hero is behind the main wish, or behind any of them.
+    dear: dilemmas(S, d.hero).map((x) =>
+      x.wish.id === goal.valueId ? "main" : "other",
+    ),
+    settlements: d.endings
+      .filter((e) => e.type === "silence" || e.type === "amends")
+      .map((e) => `${e.type}/${Math.min(...e.plans.map((p) => p.length))}`),
     searches: hero.values.some((v) => v.kind === "reunion"),
     confined: Object.values(S.rels).filter((r) => r.type === "confinedIn")
       .length,
@@ -162,6 +170,11 @@ export function summarize(list: Row[]) {
     infestedWorlds: ok.filter((r) => r.infested).length,
     vengeanceWorlds: ok.filter((r) => r.avengers).length,
     missingWorlds: ok.filter((r) => r.absences.length).length,
+    dearCulprits: tally(ok.flatMap((r) => [...new Set(r.dear)])),
+    dearMainGoals: tally(
+      ok.filter((r) => r.dear.includes("main")).map((r) => r.main),
+    ),
+    settlements: tally(ok.flatMap((r) => r.settlements)),
     // Worlds with one ending only, and those where a single step fulfils it.
     singleEndings: ok.filter((r) => r.endings.length === 1).length,
     singleShort: ok.filter((r) => r.endings.length === 1 && r.planLength < 2)

@@ -2,6 +2,7 @@
 // Nothing here breaks a held value, so fulfilling such a wish does not restore an earlier state.
 
 import { eq } from "../core/expr.ts";
+import { ashamed, dilemmas, motiveOf } from "../core/guilt.ts";
 import type { PastChange, State, Value, ValueKind } from "../types.ts";
 import type { Builder } from "./builder.ts";
 import { addValue } from "./structure.ts";
@@ -74,6 +75,7 @@ export function causeInfo(b: Builder, h: PastChange) {
         ) && !h.public
           ? h.actor
           : null,
+      by: h.actor,
       props: { discovered: false, public: h.public, evidence: false },
     },
     "knowledge",
@@ -198,10 +200,40 @@ export function placeWitnesses(b: Builder) {
   }
 }
 
+// Why somebody dear did it, which the hero has to understand before talking to them about it.
+export function placeMotives(b: Builder) {
+  const S = b.S,
+    r = b.rng("motive"),
+    { hero } = b.def;
+  for (const { info, culprit } of dilemmas(S, hero)) {
+    if (motiveOf(S, info)) continue;
+    const motive = b.add(
+      "info",
+      {
+        tags: ["motive"],
+        fact: "motive",
+        change: asInfo(S, info).change,
+        by: culprit,
+        props: { discovered: false, public: false, evidence: false },
+      },
+      "knowledge",
+      { parents: [culprit] },
+    );
+    b.link("knows", culprit, motive);
+    const others = ofKind(S, "person").filter(
+      (p) =>
+        alive(S, p) &&
+        !isMissing(S, p) &&
+        p !== hero &&
+        p !== culprit &&
+        asPerson(S, p).suspects?.info !== info,
+    );
+    if (others.length) b.link("knows", r.pick(others), motive);
+  }
+}
+
 // Those who could be asked about a fact: not the one it would disgrace.
 export const witnesses = (S: State, info: string) =>
   to(S, "knows", info)
     .map((x) => x.from)
-    .filter(
-      (p) => alive(S, p) && !isMissing(S, p) && asInfo(S, info).disgraces !== p,
-    );
+    .filter((p) => alive(S, p) && !isMissing(S, p) && !ashamed(S, p, info));

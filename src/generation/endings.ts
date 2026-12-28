@@ -9,6 +9,7 @@ import {
   not,
   rel,
 } from "../core/expr.ts";
+import { dilemmas, unsettled } from "../core/guilt.ts";
 import { newBudget, solve } from "../core/regress.ts";
 import { canonical } from "../core/rng.ts";
 import { siteOf } from "../core/writers.ts";
@@ -94,11 +95,49 @@ export function endingFrom(
   };
 }
 
+// What to do about the deed of somebody dear, besides bringing it into the open.
+export function settlements(S: State, hero: string): EndingDraft[] {
+  return dilemmas(S, hero)
+    .filter(({ info }) => unsettled(S, info))
+    .slice(0, 1)
+    .flatMap(({ info, culprit, wish }) =>
+      (["silence", "amends"] as const).map((kind) =>
+        endingFrom(
+          S,
+          [
+            {
+              p: hero,
+              v: {
+                id: `${kind === "silence" ? "si" : "am"}:${info}`,
+                kind,
+                desired: and(
+                  eq(culprit, "alive", true),
+                  eq(info, kind === "silence" ? "kept" : "atoned", true),
+                ),
+                importance: wish.importance,
+                reasons: [
+                  {
+                    type: "dear",
+                    who: culprit,
+                    info,
+                    deed: asInfo(S, info).change,
+                  },
+                ],
+                about: culprit,
+              },
+            },
+          ],
+          kind,
+          { cause: asInfo(S, info).change ?? null },
+        ),
+      ),
+    );
+}
 // Candidate endings from the protagonist's view of the past conflicts.
 export function endingCandidates(S: State, def: Definition, hero: string) {
   const out: EndingDraft[] = [];
   const mine = unmet(S, hero)
-    .filter((v) => v.importance >= 20)
+    .filter((v) => v.importance >= 20 && v.kind !== "shield")
     .sort((a, b) => appeal(b) - appeal(a));
   const holder = (id: string) => {
     for (const p of ofKind(S, "person")) {
@@ -107,10 +146,13 @@ export function endingCandidates(S: State, def: Definition, hero: string) {
     }
     return null;
   };
-  for (const v of mine.slice(0, 3))
-    out.push(
+  const own = mine
+    .slice(0, 3)
+    .map((v) =>
       endingFrom(S, [{ p: hero, v }], "own", { cause: causeOf(S, def, v) }),
     );
+  // Right after the main one, since only a few endings are kept.
+  out.push(...own.slice(0, 1), ...settlements(S, hero), ...own.slice(1));
   // A beast that somebody set loose leaves the choice between the beast and whoever is to blame.
   for (const v of mine.filter((x) => x.kind === "avenge")) {
     const { plight, cause } = asCreature(S, v.about),

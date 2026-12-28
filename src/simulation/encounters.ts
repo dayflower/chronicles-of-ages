@@ -1,9 +1,9 @@
 // Meetings on the road, assembled from who lives there, what they know and how dangerous the way is.
 
+import { confides } from "../core/guilt.ts";
 import { stream } from "../core/rng.ts";
 import {
   asCreature,
-  asInfo,
   asItem,
   asPerson,
   asRoute,
@@ -61,9 +61,7 @@ export function startEncounter(
       !one(S, "staffs", p) &&
       !one(S, "accompanies", p) &&
       [here, next].includes(placeOf(S, p) ?? "") &&
-      from(S, "knows", p).some(
-        (x) => !known(S, x.to) && asInfo(S, x.to).disgraces !== p,
-      )
+      from(S, "knows", p).some((x) => !known(S, x.to) && confides(S, p, x.to))
     )
       options.push({ kind: "person", who: p, weight: 1.5 });
   const rate =
@@ -148,7 +146,7 @@ export function encounterActions(
   } else {
     const i = from(S, "knows", P.who)
       .map((x) => x.to)
-      .filter((x) => !known(S, x) && asInfo(S, x).disgraces !== P.who)
+      .filter((x) => !known(S, x) && confides(S, P.who, x))
       .sort()[0];
     if (i) {
       const o = cheapestOffer(

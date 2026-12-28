@@ -14,6 +14,13 @@ import {
   rel,
   utility,
 } from "../core/expr.ts";
+import {
+  dilemmas,
+  releaseOf,
+  threatsTo,
+  unsettled,
+  WHISPERS,
+} from "../core/guilt.ts";
 import { settle, transact } from "../core/physics.ts";
 import { impossible, newBudget, solve } from "../core/regress.ts";
 import {
@@ -28,6 +35,7 @@ import {
   cloneState,
   ent,
   feels,
+  has,
   isEntrusted,
   isFree,
   isLost,
@@ -149,7 +157,12 @@ export function start(def: Definition, playSeed: number): Session {
   return ses;
 }
 // What can be put aside without deciding anything.
-const DISMISSIBLE: Pending["type"][] = ["opening", "event", "report"];
+const DISMISSIBLE: Pending["type"][] = [
+  "opening",
+  "event",
+  "report",
+  "realize",
+];
 // Somebody who longs for a thing has long known who has it, or what is still missing.
 function inTheWay(S: State, v: Value) {
   if (v.kind === "seat") return [one(S, "heldBy", v.about)];
@@ -199,6 +212,26 @@ export function observe(ses: Session, def: Definition) {
         see(ses, id);
         for (const x of besetBy(S, id)) see(ses, x);
       }
+  // Why somebody did a thing also tells that they did it.
+  for (const i of ofKind(S, "info"))
+    if (asInfo(S, i).fact === "motive" && known(S, i))
+      for (const x of ofKind(S, "info"))
+        if (
+          ["cause", "deed"].includes(asInfo(S, x).fact) &&
+          asInfo(S, x).change === asInfo(S, i).change &&
+          !known(S, x)
+        )
+          applyOp(S, { op: "reveal", id: x, discovered: true }, []);
+  // Once promised silence, the culprit tells who else knows and where traces are left.
+  for (const { people, trace } of ofKind(S, "info")
+    .filter((i) => prop(S, i, "vowed") && !prop(S, i, "public"))
+    .map((i) => threatsTo(S, i))) {
+    for (const p of people) {
+      see(ses, p);
+      learnPlace(ses, siteOfPlace(S, p));
+    }
+    if (trace) learnPlace(ses, trace);
+  }
   // Learning about something also puts it on the hero's mental map.
   for (const i of ofKind(S, "info"))
     if (known(S, i)) {
@@ -353,6 +386,7 @@ function commitChange(
     if (
       alive(S, p) &&
       p !== actor &&
+      !(spec.kind === "atone" && p === spec.delta?.person) && // it was their own decision
       Math.abs(shift[p]) >= 3 &&
       ((witnesses.includes(p) && !spec.hidden) || spec.consent === p)
     )
@@ -428,6 +462,18 @@ const enablers = (ses: Session, spec: ChangeSpec) => {
     .map((h) => h.id);
 };
 
+// A lair without its beast lays open whether somebody kept it there, so nobody takes revenge unknowing.
+function tracesAtLair(ses: Session, { kind, target }: Partial<ChangeSpec>) {
+  const S = ses.S;
+  if (!target || !["slay", "soothe", "feed"].includes(kind ?? "")) return [];
+  const info =
+    ent(S, target).kind === "creature" && asCreature(S, target).plight
+      ? releaseOf(S, target)
+      : null;
+  return info && !known(S, info)
+    ? [{ op: "reveal", id: info, discovered: true, evidence: true } as Op]
+    : [];
+}
 function intervene(
   ses: Session,
   def: Definition,
@@ -437,6 +483,7 @@ function intervene(
   ses.prevented = [];
   const res = commitChange(ses, def, {
     ...action,
+    ops: [...action.ops, ...tracesAtLair(ses, action)],
     actor: def.hero,
     motiveIds: asPerson(ses.S, def.hero)
       .values.filter(
@@ -453,10 +500,30 @@ function intervene(
       (p) => Math.abs(res.shift[p]) >= 1 || res.change.observers.includes(p),
     )
     .sort();
+  yieldTo(ses, def, action);
   thanks(ses, def, res);
   remember(ses, def, action, res);
   runReactions(ses, def, { queue: affected, acted: [], cause: res.change.id });
   return res;
+}
+// What somebody has been stopped from doing, or beaten over, they do not try again.
+function resign(S: State, who: string, key: string) {
+  const e = asPerson(S, who);
+  if (!e.resigned?.includes(key)) e.resigned = [...(e.resigned ?? []), key];
+}
+// Somebody who lost a fight over a thing leaves it as the winner wants it.
+function yieldTo(
+  ses: Session,
+  def: Definition,
+  { battle, target }: { battle?: string; target?: string | null },
+) {
+  const S = ses.S;
+  if (!battle || ent(S, battle)?.kind !== "person") return;
+  for (let k = 0; k < 4; k++) {
+    const next = bestReaction(S, def, battle);
+    if (!next || next.delta.target !== target) return;
+    resign(S, battle, next.key);
+  }
 }
 // People who were greatly helped and saw by whom part with something they do not need.
 function thanks(ses: Session, def: Definition, res: Committed) {
@@ -513,11 +580,17 @@ function remember(
     ? "fight"
     : ["mend", "unseal", "heal", "quell", "install"].includes(action.kind ?? "")
       ? "mend"
-      : ["tell", "publish"].includes(action.kind ?? "")
+      : ["tell", "publish", "atone"].includes(action.kind ?? "")
         ? "truth"
-        : ["reconcile", "give", "staff", "fetch", "assure", "shelter"].includes(
-              action.kind ?? "",
-            )
+        : [
+              "reconcile",
+              "give",
+              "staff",
+              "fetch",
+              "assure",
+              "shelter",
+              "vow",
+            ].includes(action.kind ?? "")
           ? "bond"
           : null;
   const lost = res.log.some(
@@ -609,9 +682,58 @@ function noticeKept(ses: Session, def: Definition) {
     if (res.ok) ses.last.push(res.change.id);
   }
 }
+// A promised secret that others could still give away gets about in the end.
+function whisper(ses: Session, def: Definition) {
+  const S = ses.S;
+  for (const i of ofKind(S, "info")) {
+    if (!prop(S, i, "vowed") || prop(S, i, "kept") || prop(S, i, "public"))
+      continue;
+    const past = prop(S, i, "whispers"),
+      n = past === undefined ? 0 : past + 1, // the promise itself does not count
+      { people, trace } = threatsTo(S, i);
+    applyOp(S, { op: "set", id: i, key: "whispers", value: n }, []);
+    if (n !== WHISPERS.murmur && n < WHISPERS.leak) continue;
+    // Those who care least about the hero talk first; without them, somebody comes across the traces.
+    const talker = [...people].sort(
+      (a, b) =>
+        feels(S, a, def.hero) - feels(S, b, def.hero) || (a < b ? -1 : 1),
+    )[0];
+    const free = ofKind(S, "person").filter(
+      (p) =>
+        p !== def.hero &&
+        p !== asInfo(S, i).by &&
+        isFree(S, p) &&
+        !has(S, "accompanies", p, def.hero) &&
+        !has(S, "sworn", p, i),
+    );
+    const actor =
+      talker ?? free.find((p) => placeOf(S, p) === trace) ?? free[0];
+    if (!actor) continue;
+    const out = n >= WHISPERS.leak;
+    const res = commitChange(ses, def, {
+      actor,
+      kind: out ? "leak" : "murmur",
+      target: i,
+      person: asInfo(S, i).by,
+      site: placeOf(S, actor) ?? undefined,
+      public: true,
+      ops: out
+        ? [
+            ...(talker
+              ? []
+              : [{ op: "link", type: "knows", from: actor, to: i } as Op]),
+            { op: "reveal", id: i, discovered: true, public: true },
+          ]
+        : [],
+      causedBy: ses.last.slice(0, 1),
+    });
+    if (res.ok) ses.last.push(res.change.id);
+  }
+}
 function finishIntervention(ses: Session, def: Definition) {
   const S = ses.S;
   noticeKept(ses, def);
+  whisper(ses, def);
   // Companions keep their own judgement and may walk away.
   for (const r of to(S, "accompanies", def.hero))
     if (feels(S, r.from, def.hero) <= -10) {
@@ -715,7 +837,12 @@ export function refreshEndings(
           );
       }
     found.push(
-      ...endingCandidates(S, def, hero).filter((e) => e.type === "own"),
+      ...endingCandidates(S, def, hero).filter(
+        (e) =>
+          e.type === "own" ||
+          // Finding out was the long part of these.
+          (settles(e) && known(S, e.goals[0].reasons[0].info as string)),
+      ),
     );
     for (const e of found) {
       if (news.length >= 2 || ses.endings.length >= 9) break;
@@ -727,7 +854,11 @@ export function refreshEndings(
         continue;
       const budget = { ...newBudget(), nodes: 300 };
       const way = solve(S, def, e.condition, budget);
-      if (!way.ok || Math.min(...way.plans.map((x) => x.length)) < 2) continue; // a wish granted by one act is not an ending
+      if (
+        !way.ok ||
+        (!settles(e) && Math.min(...way.plans.map((x) => x.length)) < 2)
+      )
+        continue; // a wish granted by one act is not an ending
       const x: SessionEnding = {
         ...e,
         id: `en-n${++ses.counters.ending}`,
@@ -761,6 +892,7 @@ export function refreshEndings(
   }
   ses.endingNews = news;
 }
+const settles = (e: EndingDraft) => e.type === "silence" || e.type === "amends";
 function adoptValues(ses: Session, def: Definition) {
   // bonds formed on the road become values of their own
   const S = ses.S,
@@ -782,6 +914,28 @@ function adoptValues(ses: Session, def: Definition) {
           reasons: [{ type: "bond", who: p }],
           about: p,
         });
+    }
+  // Once somebody dear turns out to be behind it all, the hero also wants to stand by them.
+  for (const { info, culprit, wish } of dilemmas(S, hero))
+    if (
+      known(S, info) &&
+      unsettled(S, info) &&
+      !e.values.some((v) => v.id === `va-g${info}`)
+    ) {
+      e.values.push({
+        id: `va-g${info}`,
+        kind: "shield",
+        desired: and(
+          eq(culprit, "alive", true),
+          or(eq(info, "kept", true), eq(info, "atoned", true)),
+        ),
+        importance: Math.max(50, wish.importance),
+        reasons: [
+          { type: "dear", who: culprit, info, deed: asInfo(S, info).change },
+        ],
+        about: culprit,
+      });
+      ses.queue.unshift({ type: "realize", info });
     }
   for (const h of ses.history)
     if (
@@ -1213,6 +1367,7 @@ function stopAct(
   how: MeansType,
 ) {
   ses.prevented.push(`${P.act.who}|${P.act.key}`);
+  resign(ses.S, P.act.who, P.act.key);
   P.resume.acted.push(P.act.who);
   ses.pending = null;
   const res = commitChange(ses, def, {
