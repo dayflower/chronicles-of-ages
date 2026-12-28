@@ -43,6 +43,7 @@ export function palette(
     edge: Hsl = [v.ground.hue, v.ground.sat, light ? 0.55 : 0.42];
   // Text and lines sit on any of these, so correct against the one closest to them.
   const worst = [bg, panel, raise, ground, gap].reduce((a, b) =>
+    // biome-ignore lint/performance/noAccumulatingSpread: passes three colour channels as arguments, nothing accumulates
     lum(hslToRgb(...a)) < lum(hslToRgb(...b)) === light ? a : b,
   );
   const accent = readable([v.accent, 0.62, light ? 0.36 : 0.66], worst, 4.8);

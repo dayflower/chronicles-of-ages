@@ -1132,6 +1132,10 @@ button.card:disabled {
 .foe .hp {
   --life: var(--bad);
 }
+.pile svg {
+  width: 24px;
+  height: 30px;
+}
 .fighter.fallen > svg {
   opacity: 0;
 }
@@ -1326,10 +1330,6 @@ button.card:disabled {
   gap: 4px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-}
-.pile svg {
-  width: 24px;
-  height: 30px;
 }
 .back rect {
   fill: color-mix(in oklab, var(--accent) 18%, var(--panel));
