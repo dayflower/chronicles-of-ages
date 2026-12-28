@@ -64,6 +64,7 @@ import type {
   MeansType,
   Offer,
   Op,
+  Pending,
   PreparePending,
   Reaction,
   ReactionState,
@@ -143,10 +144,12 @@ export function start(def: Definition, playSeed: number): Session {
   for (const p of [asPerson(S, hero).home, here]) learnPlace(ses, p);
   observe(ses, def);
   refreshEndings(ses, def, null);
-  const first = situations(ses, def)[0];
-  if (first) ses.pending = { type: "event", target: first.target, intro: true };
+  // Only who the hero is and what they long for. What is going on here is left for the player to pick.
+  ses.pending = { type: "opening" };
   return ses;
 }
+// What can be put aside without deciding anything.
+const DISMISSIBLE: Pending["type"][] = ["opening", "event", "report"];
 // Somebody who longs for a thing has long known who has it, or what is still missing.
 function inTheWay(S: State, v: Value) {
   if (v.kind === "seat") return [one(S, "heldBy", v.about)];
@@ -891,7 +894,7 @@ export function reduce(
 
   switch (cmd.type) {
     case "open": {
-      if (P && P.type !== "event" && P.type !== "report")
+      if (P && !DISMISSIBLE.includes(P.type))
         return fail("先に目の前のことを決める必要がある");
       if (!subjects(ses, def).some((s) => s.id === cmd.target))
         return fail("もうここにはない");
@@ -899,8 +902,7 @@ export function reduce(
       return done();
     }
     case "close":
-      if (!P || !["event", "report"].includes(P.type))
-        return fail("閉じられない");
+      if (!P || !DISMISSIBLE.includes(P.type)) return fail("閉じられない");
       ses.pending = null;
       if (P.type === "report") {
         ses.last = [];
@@ -1030,7 +1032,7 @@ export function reduce(
       return done();
     }
     case "move": {
-      if (P && !["event", "report"].includes(P.type))
+      if (P && !DISMISSIBLE.includes(P.type))
         return fail("先に目の前のことを決める必要がある");
       const here = placeOf(S, hero);
       if (!routesAt(S, here).includes(cmd.route))
@@ -1070,7 +1072,7 @@ export function reduce(
       return done();
     }
     case "finalize": {
-      if (P && !["event", "report"].includes(P.type))
+      if (P && !DISMISSIBLE.includes(P.type))
         return fail("先に目の前のことを決める必要がある");
       const e = ses.endings.find((x) => x.id === cmd.ending);
       if (!e?.discovered || !evaluate(S, e.condition))

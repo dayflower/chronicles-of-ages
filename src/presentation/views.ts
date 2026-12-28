@@ -1114,9 +1114,13 @@ export function dialog(vm: FieldModel, ui: UiState, on: Handlers) {
       ),
     );
   const row = (a: ActionModel) => actionRow(vm, ui, a, on);
+  if (P.type === "opening")
+    return box(
+      h("p", { class: "prose" }, P.text),
+      h("button", { class: "primary", onclick: on.close }, "旅を始める"),
+    );
   if (P.type === "event")
     return box(
-      P.intro && h("p", { class: "prose" }, P.intro),
       h("p", { class: "prose" }, P.text),
       h("div", { class: "list" }, P.actions.map(row)),
     );
@@ -1141,7 +1145,6 @@ export function dialog(vm: FieldModel, ui: UiState, on: Handlers) {
             h("span", { class: "small" }, who.feeling),
           ),
         ),
-      P.intro && h("p", { class: "prose" }, P.intro),
       P.say && h("p", { class: "prose" }, P.say),
       P.troubles.map((t) =>
         h(

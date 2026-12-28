@@ -230,14 +230,15 @@ test("an item kept for oneself works at once, is noticed only once and earns lit
   }
   assert.ok(parseSave(JSON.stringify(toSave(d, s))));
 });
-test("the story opens on an event that states the reason to move", () => {
+test("the story opens on the reason to move, and leaves what is going on here to be picked", () => {
   for (const w of [2, 4]) {
     const d = world(w),
-      v = project(start(d, 1), d),
-      p = v.mode === "field" ? v.pending : null;
-    assert.ok(p?.type === "event" || p?.type === "person");
-    assert.match(present(p.intro), /手立て/);
-    assert.ok(actionsOf(p).length);
+      s = start(d, 1),
+      v = project(s, d);
+    assert.ok(v.mode === "field" && v.pending?.type === "opening");
+    assert.match(v.pending.text, /手立て/);
+    assert.ok([...v.place.people, ...v.things].some((x) => x.count));
+    assert.equal(must(d, s, { type: "close" }).pending, null);
   }
 });
 test("one world, two choices, two futures", () => {

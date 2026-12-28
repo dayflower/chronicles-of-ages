@@ -45,8 +45,8 @@ test("the main goal is a wish of the hero, and the opening and the subtitle spea
     const subject = wish.kind === "truth" ? wish.reasons[0].who : wish.about;
     assert.ok(d.subtitle.startsWith(nameOf(S, subject)), d.subtitle);
     const v = project(start(d, 1), d);
-    assert.ok(v.mode === "field" && v.pending && "intro" in v.pending);
-    const intro = present(v.pending.intro);
+    assert.ok(v.mode === "field" && v.pending?.type === "opening");
+    const intro = v.pending.text;
     // Revenge is named after the dead, and everything else after what it is about.
     const named = ["truth", "avenge"].includes(wish.kind)
       ? present(wish.reasons[0].who)

@@ -120,7 +120,7 @@ export function walk(
       ses =
         ses.pending &&
         !ses.battle &&
-        ["event", "report"].includes(ses.pending.type)
+        ["opening", "event", "report"].includes(ses.pending.type)
           ? must(def, ses, { type: "close" })
           : ses.pending?.type === "choose"
             ? must(def, ses, { type: "choose", card: null })

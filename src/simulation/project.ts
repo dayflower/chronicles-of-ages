@@ -1036,10 +1036,7 @@ function introText(ses: Session, def: Definition) {
     const states: Partial<Record<EntityKind, string>> = {
         facility:
           v.kind === "founding"
-            ? // The event that follows says the rest when it is about the same facility.
-              (ses.pending?.type === "event" && ses.pending.target === v.about
-                ? `${T?.name}は、まだ一度も動いたことがない。`
-                : facilityState(ses, def, v.about, placeOf(S, hero) ?? "")) +
+            ? facilityState(ses, def, v.about, placeOf(S, hero) ?? "") +
               (held ? `${n(held.of)}は今、${whereabouts}の手にある。` : "")
             : raider
               ? `${T?.name}が、${n(raider)}に荒らされて止まってしまった。`
@@ -1087,23 +1084,26 @@ function pendingView(
     n = (id: string | null | undefined) => nameOf(S, id);
   if (!P) return null;
   switch (P.type) {
+    case "opening":
+      return {
+        type: "opening" as const,
+        title: def.subtitle,
+        text: say(introText(ses, def), told),
+      };
     case "event": {
       const s = events.find((x) => x.id === P.target);
       if (!s) return null;
-      const intro = P.intro ? say(introText(ses, def), told) : null;
       if (ent(S, s.id).kind === "person")
         return {
           type: "person" as const,
           id: s.id,
           title: withRole(S, s.id),
-          intro,
           ...personView(ses, def, s, (t) => say(t, told)),
         };
       return {
         type: "event" as const,
         title: s.situations[0].title,
         text: say(s.situations.map((e) => e.text).join(""), told),
-        intro,
         actions: choices(s).map((a) => actionView(ses, def, a)),
       };
     }

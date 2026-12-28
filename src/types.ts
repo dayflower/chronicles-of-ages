@@ -1070,7 +1070,6 @@ export interface EndingNews {
 export interface EventPending {
   type: "event";
   target: string;
-  intro?: boolean;
 }
 export interface OfferPending {
   type: "offer";
@@ -1103,6 +1102,7 @@ export interface PreparePending {
   battleId: string;
 }
 export type Pending =
+  | { type: "opening" }
   | EventPending
   | OfferPending
   | InterceptPending

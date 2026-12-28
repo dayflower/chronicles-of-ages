@@ -104,8 +104,8 @@ test("such a wish is known from the start and is not worded as a loss", () => {
       e = mainOf(d);
     assert.ok(s.endings.find((x) => x.id === e.id)?.discovered);
     const v = project(s, d);
-    assert.ok(v.mode === "field" && v.pending && "intro" in v.pending);
-    const intro = present(v.pending.intro);
+    assert.ok(v.mode === "field" && v.pending?.type === "opening");
+    const intro = v.pending.text;
     for (const text of [e.title, intro])
       assert.ok(!/取り戻|再び|保つ|追われた|消えた|止まって/.test(text), text);
     const wish = present(
@@ -218,8 +218,8 @@ test("a facility that never ran is started, not restarted", () => {
   // Two separate things are missing, and each is asked for by its own condition.
   assert.ok(F.req?.[0] === "and" && F.req.length === 3);
   const view = project(s, d);
-  assert.ok(view.mode === "field" && view.pending && "intro" in view.pending);
-  assert.match(present(view.pending.intro), /まだ一度も動いたことがない/);
+  assert.ok(view.mode === "field" && view.pending?.type === "opening");
+  assert.match(view.pending.text, /まだ一度も動いたことがない/);
 
   const core = Object.values(d.initial.ents).find(
     (i) => i.kind === "item" && i.role === "core" && i.of === f,
