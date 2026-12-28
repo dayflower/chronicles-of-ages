@@ -1322,7 +1322,7 @@ function pendingView(
       return {
         type: "prepare" as const,
         title: `${n(P.foe)}との戦い`,
-        text: "始まりの手札は決まっている。退いて備え直すこともできる。",
+        text: "相手はまだ動かない。退くなら、今のうちだ。",
         deck: ses.deck.length,
       };
     default:

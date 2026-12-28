@@ -1701,7 +1701,7 @@ export function battleView(vm: BattleModel, on: Handlers) {
                 h(
                   "p",
                   { class: "prose" },
-                  "戦いの前に立ち返ることができる。再び挑めば、始まりの手札は同じだ。",
+                  "まだ終わりではない。このまま挑めば、札の巡りは同じ。出直せば、巡りも変わる。",
                 ),
                 h(
                   "div",
