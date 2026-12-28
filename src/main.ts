@@ -4,12 +4,12 @@ import { parseSeed } from "./core/rng.ts";
 import { GENERATOR_VERSION } from "./core/version.ts";
 import { defaultPlaySeed } from "./generation/generate.ts";
 import {
+  type LoadedSave,
   listSlots,
   parseSave,
   parseShare,
   readSlot,
   SaveError,
-  SLOTS,
   type SlotName,
   shareHash,
   toSave,
@@ -32,6 +32,15 @@ import {
   stopFight,
 } from "./presentation/fight.ts";
 import { hosted, saveFile } from "./presentation/host.ts";
+import {
+  type MenuTab,
+  menuView,
+  type SavesHandlers,
+  type Slots,
+  savesPane,
+  slotLabel,
+  slotText,
+} from "./presentation/menu.ts";
 import { nudge, type Place, refuse, watch } from "./presentation/motion.ts";
 import { playMusic, sceneOf } from "./presentation/music.ts";
 import {
@@ -62,9 +71,10 @@ let def: Definition,
   playing = false;
 let screen: Screen = "title",
   job: ReturnType<typeof requestWorld> | null = null,
-  slots: Awaited<ReturnType<typeof listSlots>> = {},
+  slots: Slots = {},
   storageOk = true,
   overlay: (() => HTMLElement) | null = null,
+  under: (() => HTMLElement) | null = null, // what comes back when a question on top of it is declined
   disclose = false,
   closing: HTMLElement | null = null; // the closing sequence while it runs
 let titleModel: Omit<view.TitleModel, "canResume" | "sky"> = {},
@@ -125,7 +135,8 @@ function begin(wText: string, pText: string) {
     render();
     return;
   }
-  generateWorld(w, p);
+  if (!slots.auto) return generateWorld(w, p);
+  confirmBox("新しい世界へ", losing(), "始める", () => generateWorld(w, p));
 }
 function generateWorld(w: number, p: number | null) {
   job?.cancel();
@@ -201,7 +212,7 @@ function toTitle() {
   titleModel = {};
   sky = newSeed();
   document.title = "星霜異聞録";
-  refreshSlots().then(render);
+  writing.then(refreshSlots).then(render);
 }
 
 // --- Commands ---
@@ -293,9 +304,12 @@ const on: view.Handlers = {
   roll: newSeed,
   load: async (slot) => {
     try {
-      const s = await readSlot(slot);
-      if (!s) return toast("保存がない");
-      open(s);
+      const raw = await readSlot(slot);
+      if (!raw) return toast("保存がない");
+      const save = parseSave(raw);
+      // From the title, the automatic save is simply carried on.
+      if (slot === "auto" && !playing) open(save);
+      else replaceProgress(`${slotLabel(slot)}を読み込む`, () => open(save));
     } catch (e) {
       toast(e instanceof SaveError ? e.message : "保存を読み込めない");
     }
@@ -304,7 +318,7 @@ const on: view.Handlers = {
   cancel: toTitle,
   title: toTitle,
   another: () => generateWorld(newSeed(), null),
-  menu: () => showMenu(),
+  menu: () => showMenu(ses.over ? "world" : "saves"),
   sound: () => showSound(),
   relations: () => showRelations(),
   toast,
@@ -369,8 +383,7 @@ const on: view.Handlers = {
   },
   replay: playClosing,
 };
-function open(raw: unknown) {
-  const s = parseSave(raw);
+function open(s: LoadedSave) {
   def = s.definition;
   ses = s.session;
   enter();
@@ -379,10 +392,21 @@ function open(raw: unknown) {
 
 // --- Overlays ---
 const closeOverlay = () => {
-  overlay = null;
+  overlay = under;
+  under = null;
   render();
 };
+// What is lost once another game takes over the automatic save.
+const losing = () =>
+  playing
+    ? "今の進行は失われる。残したいときは、先に「保存」の枠かファイルに残しておく。"
+    : "「続きから」で再開できる進行は失われる。";
+function replaceProgress(title: string, act: () => void) {
+  if (playing || slots.auto) confirmBox(title, losing(), "読み込む", act);
+  else act();
+}
 function confirmBox(title: string, text: string, yes: string, act: () => void) {
+  under = overlay;
   overlay = () =>
     view.modal(
       title,
@@ -396,7 +420,7 @@ function confirmBox(title: string, text: string, yes: string, act: () => void) {
             {
               class: "primary",
               onclick: () => {
-                overlay = null;
+                overlay = under = null;
                 act();
               },
             },
@@ -414,6 +438,7 @@ async function copy(text: string) {
     await navigator.clipboard.writeText(text);
     toast("写し取った");
   } catch {
+    under = overlay;
     overlay = () =>
       view.modal(
         "コピー",
@@ -444,204 +469,124 @@ function showRelations() {
   };
   render();
 }
+const openerOfSound = () => app.querySelector(".opener");
+// Only the icon behind the panel changes; drawing everything again would interrupt the slider.
+const refreshSoundButton = () =>
+  openerOfSound()?.replaceWith(soundButton(on.sound));
 function showSound() {
-  const button = () => app.querySelector(".opener");
-  // Only the icon behind the panel changes; drawing everything again would interrupt the slider.
-  const changed = () => button()?.replaceWith(soundButton(on.sound));
   overlay = () =>
     view.dropdown(
       "音量",
       // Before a world is chosen there is nothing to balance.
-      soundPanel(changed, screen === "title" ? ["master"] : undefined),
-      button(),
+      soundPanel(
+        refreshSoundButton,
+        screen === "title" ? ["master"] : undefined,
+      ),
+      openerOfSound(),
       closeOverlay,
     );
   render();
 }
-function showMenu() {
+const savesModel = () => ({
+  slots,
+  storageOk,
+  playing,
+  fighting: playing && Boolean(ses.battle),
+});
+const saving: SavesHandlers = {
+  save: (slot) => {
+    if (!slots[slot]) return store(slot);
+    const back = overlay;
+    confirmBox(
+      `${slotLabel(slot)}に上書きする`,
+      `「${slotText(slots, slot)}」の記録は消える。`,
+      "上書きする",
+      () => {
+        overlay = back;
+        render();
+        store(slot);
+      },
+    );
+  },
+  load: (slot) => on.load(slot),
+  exportFile: () => exportFile(),
+  importFile: (e) => importFile(e),
+};
+async function store(slot: SlotName) {
+  try {
+    await writeSlot(slot, toSave(def, ses));
+    toast("保存した");
+  } catch {
+    storageOk = false;
+    toast("保存できなかった。書き出しを使ってほしい");
+  }
+  relist();
+}
+// The list is read again behind the open box, which is drawn afresh only if it is still there.
+async function relist() {
+  const box = overlay;
+  await writing;
+  await refreshSlots();
+  if (box && overlay === box) render();
+}
+function restart(playSeed: number) {
+  ses = start(def, playSeed);
+  enter();
+  autosave();
+}
+function showMenu(tab: MenuTab) {
   const link = `${location.origin}${location.pathname}${shareHash({ v: def.version, w: def.worldSeed, p: ses.playSeed })}`;
   overlay = () =>
-    view.modal(
-      "メニュー",
-      [
-        h(
-          "div",
-          { class: "masthead" },
-          h("p", { class: "brand" }, def.title),
-          h("p", { class: "dim" }, def.subtitle),
-        ),
-        h(
-          "p",
-          {},
-          `世界シード ${def.worldSeed}`,
-          h("br"),
-          `プレイシード ${ses.playSeed}`,
-        ),
-        h(
-          "div",
-          { class: "row" },
-          !hosted() &&
-            h("button", { onclick: () => copy(link) }, "共有URLをコピー"),
-          h(
-            "button",
-            { onclick: () => copy(`${def.worldSeed} / ${ses.playSeed}`) },
-            "シードをコピー",
+    menuView(
+      {
+        ...savesModel(),
+        tab,
+        subtitle: def.subtitle,
+        w: def.worldSeed,
+        p: ses.playSeed,
+        over: Boolean(ses.over),
+        shareable: !hosted(),
+      },
+      () => soundPanel(refreshSoundButton),
+      {
+        ...saving,
+        tab: (name) => {
+          tab = name;
+          render();
+        },
+        close: closeOverlay,
+        title: () =>
+          storageOk
+            ? toTitle()
+            : confirmBox("タイトルへ戻る", losing(), "戻る", toTitle),
+        copyLink: () => copy(link),
+        copySeeds: () => copy(`${def.worldSeed} / ${ses.playSeed}`),
+        restart: () =>
+          confirmBox("最初からやり直す", losing(), "やり直す", () =>
+            restart(ses.playSeed),
           ),
-        ),
-        h(
-          "p",
-          { class: "small dim" },
-          `${hosted() ? "ここでは共有URLを使えない。シード" : "共有URL"}が渡すのは始まりの条件だけ。途中の進み具合は、保存から書き出したファイルで渡せる。`,
-        ),
-        h(
-          "div",
-          { class: "list" },
-          h("button", { onclick: showSaves }, "保存と読込"),
-          h(
-            "button",
-            {
-              onclick: () =>
-                confirmBox(
-                  "同じ条件で始め直す",
-                  "今の進行は自動保存から消える。",
-                  "始め直す",
-                  () => {
-                    ses = start(def, ses.playSeed);
-                    enter();
-                    autosave();
-                  },
-                ),
-            },
-            "同じ条件で始め直す",
+        reroll: () =>
+          confirmBox("運だけ変えてやり直す", losing(), "やり直す", () =>
+            restart(newSeed()),
           ),
-          h(
-            "button",
-            {
-              onclick: () =>
-                confirmBox(
-                  "同じ世界で運だけ変える",
-                  "今の進行は自動保存から消える。",
-                  "始め直す",
-                  () => {
-                    ses = start(def, newSeed());
-                    enter();
-                    autosave();
-                  },
-                ),
-            },
-            "同じ世界で、プレイシードだけ変える",
+        otherWorld: () =>
+          confirmBox(
+            "別の世界で始める",
+            `${losing()}プレイシードは今のまま引き継ぐ。`,
+            "始める",
+            () => generateWorld(newSeed(), ses.playSeed),
           ),
-          h(
-            "button",
-            {
-              onclick: () =>
-                confirmBox(
-                  "別の世界へ",
-                  "プレイシードを保ち、世界シードだけを変える。今の進行は自動保存から消える。",
-                  "生成する",
-                  () => generateWorld(newSeed(), ses.playSeed),
-                ),
-            },
-            "世界シードだけ変える",
-          ),
-          h(
-            "button",
-            { onclick: openLaboratory },
-            "検査室を開く（物語の秘密が見える）",
-          ),
-          h("button", { onclick: toTitle }, "タイトルへ"),
-        ),
-      ],
-      closeOverlay,
+        laboratory: openLaboratory,
+      },
     );
   render();
+  relist();
 }
-async function showSaves() {
-  await refreshSlots();
-  const label: Record<SlotName, string> = {
-    auto: "自動保存",
-    slot1: "保存1",
-    slot2: "保存2",
-    slot3: "保存3",
-  };
+function showSaves() {
   overlay = () =>
-    view.modal(
-      "保存と読込",
-      [
-        !storageOk &&
-          h(
-            "p",
-            { class: "warn" },
-            "この環境では端末に保存できない。ファイルへの書き出しを使ってほしい。",
-          ),
-        playing &&
-          ses.battle &&
-          h(
-            "p",
-            { class: "small" },
-            "戦闘中の保存と書き出しは、戦いが始まる直前の状態になる。",
-          ),
-        h(
-          "div",
-          {},
-          SLOTS.map((k) =>
-            h(
-              "div",
-              { class: "slot" },
-              h(
-                "div",
-                {},
-                h("strong", {}, label[k]),
-                h(
-                  "div",
-                  { class: "small dim" },
-                  slots[k]
-                    ? `${slots[k].subtitle}／移動${slots[k].moves}回${slots[k].over ? "／完結" : ""}`
-                    : "空き",
-                ),
-              ),
-              k !== "auto" &&
-                playing &&
-                h(
-                  "button",
-                  {
-                    disabled: !storageOk,
-                    onclick: async () => {
-                      try {
-                        await writeSlot(k, toSave(def, ses));
-                        toast("保存した");
-                      } catch {
-                        storageOk = false;
-                        toast("保存できなかった。書き出しを使ってほしい");
-                      }
-                      showSaves();
-                    },
-                  },
-                  "保存",
-                ),
-              slots[k] && h("button", { onclick: () => on.load(k) }, "読込"),
-            ),
-          ),
-        ),
-        h(
-          "div",
-          { class: "row" },
-          playing && h("button", { onclick: exportFile }, "ファイルに書き出す"),
-          h(
-            "label",
-            { class: "grow" },
-            h("span", { class: "small" }, "ファイルから読み込む"),
-            h("input", {
-              type: "file",
-              accept: "application/json,.json",
-              onchange: importFile,
-            }),
-          ),
-        ),
-      ],
-      closeOverlay,
-    );
+    view.modal("保存と読込", savesPane(savesModel(), saving), closeOverlay);
   render();
+  relist();
 }
 async function exportFile() {
   const ok = await saveFile(
@@ -672,8 +617,11 @@ async function importFile(e: Event) {
     return;
   }
   try {
-    open(await f.text());
-    autosave();
+    const save = parseSave(await f.text());
+    replaceProgress("ファイルから読み込む", () => {
+      open(save);
+      autosave();
+    });
   } catch (x) {
     toast(x instanceof SaveError ? x.message : "読み込めないファイル");
   }
@@ -761,7 +709,10 @@ function draw(): Omit<Place, "tab"> {
     sheet = app.querySelector(".sheet")?.scrollTop,
     box = app.querySelector(".dialog"),
     boxTop = box?.scrollTop,
-    boxName = box?.getAttribute("aria-label");
+    boxName = box?.getAttribute("aria-label"),
+    body = app.querySelector(".menu-body"),
+    bodyTop = body?.scrollTop,
+    bodyTab = body?.getAttribute("data-tab");
   let node: HTMLElement;
   if (screen === "title")
     node = view.titleView(
@@ -808,6 +759,8 @@ function draw(): Omit<Place, "tab"> {
     // The same box drawn again keeps its place; a new one starts at the top.
     if (app.querySelector(".dialog")?.getAttribute("aria-label") === boxName)
       restore(".dialog", "scrollTop", boxTop);
+    if (app.querySelector(".menu-body")?.getAttribute("data-tab") === bodyTab)
+      restore(".menu-body", "scrollTop", bodyTop);
     const boxes = app.querySelectorAll<HTMLElement>(".dialog");
     if (boxes.length) {
       const b = boxes[boxes.length - 1];

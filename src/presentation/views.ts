@@ -1798,7 +1798,7 @@ export function epilogueView(vm: EpilogueModel, on: Handlers) {
       { class: "row" },
       h("button", { class: "primary", onclick: on.title }, "タイトルへ"),
       h("button", { onclick: on.replay }, "結末をもう一度見る"),
-      h("button", { onclick: on.menu }, "シードと保存"),
+      h("button", { onclick: on.menu }, "メニュー"),
       soundButton(on.sound),
     ),
   );

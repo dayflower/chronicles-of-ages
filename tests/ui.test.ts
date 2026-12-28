@@ -219,6 +219,23 @@ test("the whole interface can be driven from the title into play, menus and comb
   assert.ok(close);
   press(close);
   assert.equal(app.querySelector(".relations"), null);
+  press(named("メニュー"));
+  assert.match(app.textContent, /自動保存/, "the menu opens on the saves");
+  press(named("設定"));
+  assert.equal(app.querySelectorAll(".volume").length, 3);
+  press(named("世界"));
+  assert.match(app.textContent, /世界シード 8／プレイシード 5/);
+  const again = buttons().find((b) => /^最初から/.test(b.textContent));
+  assert.ok(again);
+  press(again);
+  assert.match(app.textContent, /今の進行は失われる/);
+  press(named("やめる"));
+  assert.ok(
+    buttons().some((b) => /^最初から/.test(b.textContent)),
+    "declining leads back to the same tab",
+  );
+  press(named("冒険に戻る"));
+  assert.equal(app.querySelector(".menu"), null);
   press(named("目的"));
   const seen = new Set();
   const r = stream("ui-test");
@@ -235,7 +252,7 @@ test("the whole interface can be driven from the title into play, menus and comb
     const list = [...buttons(), ...places].filter(
       (b) =>
         "click" in b.on && // the submit button of a trade has no handler of its own
-        !/タイトルへ|検査室|書き出す|別の世界|世界シードだけ|共有URL|シードをコピー|始め直す|プレイシードだけ|見届ける|相関図/.test(
+        !/タイトルへ|検査室|書き出す|別の世界|世界シードだけ|共有URL|シードをコピー|最初からやり直す|運だけ変えて|見届ける|相関図/.test(
           b.textContent,
         ),
     );
