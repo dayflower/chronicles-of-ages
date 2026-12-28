@@ -80,6 +80,7 @@ import { choices, facilityState, known, subjects } from "./actions.ts";
 import { type Bearings, bearings } from "./bearings.ts";
 import { encounterActions } from "./encounters.ts";
 import { chronicle, disclosure, epilogue, historyText } from "./epilogue.ts";
+import { wayHints } from "./hints.ts";
 import { interceptOptions } from "./session.ts";
 
 // The three screens of a running game. Everything the presentation layer may know is in here.
@@ -260,7 +261,7 @@ function fieldModel(
     place: {
       id: here,
       name: n(here),
-      exits: exits(ses, here, seen),
+      exits: exits(ses, def, here, seen),
       people: ofKind(S, "person")
         .filter(
           (p) =>
@@ -552,22 +553,41 @@ function deathBonds(
   });
 }
 
-function exits(ses: Session, here: string, seen: Set<string>) {
+const WALLS = {
+  broken: () => "壊れていて渡れない",
+  sealed: () => "閉ざされている",
+  phenomenon: (n: string) => `${n}に覆われている`,
+  beast: (n: string) => `${n}が出るため通れない`,
+};
+const wallsOf = (S: State, r: string) =>
+  routeBlockers(S, r).map((w) => WALLS[w.why](nameOf(S, w.id)));
+// What keeps the hero from a place that every known road to is blocked, and what to do about it.
+function barrier(
+  ses: Session,
+  def: Definition,
+  p: string,
+  seen: Set<string>,
+): string | null {
+  const S = ses.S,
+    roads = routesAt(S, p).filter((r) => seen.has(r));
+  if (ses.visited.includes(p) || !roads.length) return null;
+  if (roads.some((r) => !routeBlockers(S, r).length)) return null;
+  const r = roads[0];
+  return [
+    `${nameOf(S, otherEnd(S, r, p))}から延びる${nameOf(S, r)}は、${wallsOf(S, r).join("、")}`,
+    ...wayHints(ses, def, r),
+  ]
+    .map(sentence)
+    .join("");
+}
+function exits(ses: Session, def: Definition, here: string, seen: Set<string>) {
   const S = ses.S;
   return routesAt(S, here)
     .filter((r) => seen.has(r))
     .map((r) => {
       const R = asRoute(S, r),
         b = otherEnd(S, r, here),
-        walls = routeBlockers(S, r).map(
-          (w) =>
-            ({
-              broken: "壊れていて渡れない",
-              sealed: "閉ざされている",
-              phenomenon: `${nameOf(S, w.id)}に覆われている`,
-              beast: `${nameOf(S, w.id)}が出るため通れない`,
-            })[w.why],
-        );
+        walls = wallsOf(S, r);
       const back = routesAt(S, b).includes(r);
       return {
         route: r,
@@ -576,6 +596,7 @@ function exits(ses: Session, here: string, seen: Set<string>) {
         visited: ses.visited.includes(b),
         open: !walls.length,
         why: walls.join("、"),
+        hints: wayHints(ses, def, r),
         danger: R.props.danger,
         warnings: [
           ...(back ? [] : ["一方通行。この道からは戻れない"]),
@@ -646,6 +667,7 @@ function mapView(
       ...def.map.pos[p],
       spread: spreadOf(def, p),
       visited: ses.visited.includes(p),
+      barrier: ses.over ? null : barrier(ses, def, p, seen),
       here: p === here,
       noun: def.frame.medium.places.find((w) =>
         nameOf(S, p).endsWith(`の${w}`),

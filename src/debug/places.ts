@@ -89,6 +89,7 @@ const spot = (
     ? [{ id: `fa:${facility}`, name: `糧の${facility}`, working }]
     : [],
   visited: true,
+  barrier: null,
   spread: 1,
   here: false,
   blight: false,

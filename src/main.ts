@@ -95,7 +95,11 @@ function toast(text: string) {
   toastEl.textContent = text;
   toastEl.classList.add("on");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove("on"), 3200);
+  // Long messages stay for as long as it takes to read them.
+  toastTimer = setTimeout(
+    () => toastEl.classList.remove("on"),
+    Math.max(3200, text.length * 110),
+  );
 }
 
 async function refreshSlots() {
@@ -359,7 +363,7 @@ const on: view.Handlers = {
     toast(
       p.visited
         ? `${p.name}へは、隣の土地を伝って行く`
-        : `${p.name}までの道は、まだつながっていない`,
+        : (p.barrier ?? `${p.name}までの道は、まだつながっていない`),
     ),
   ask: (x) =>
     x.warnings.length

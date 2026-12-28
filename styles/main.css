@@ -1592,6 +1592,10 @@ button:is(:active, .card:hover):not(:disabled)::after {
 :disabled .deal .pay {
   color: inherit;
 }
+/* How to open a blocked road has to stay readable although the road itself cannot be chosen. */
+:disabled .hint {
+  color: var(--ink);
+}
 .goods {
   display: grid;
   gap: 6px;

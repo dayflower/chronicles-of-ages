@@ -866,7 +866,7 @@ export function situations(
 }
 
 // Where a beast of the past hides. Creatures of the road have no lair.
-const lairOf = (S: State, id: string | undefined) => {
+export const lairOf = (S: State, id: string | undefined) => {
   const e = id ? ent(S, id) : undefined;
   return e?.kind === "creature" && e.plight && prowls(S, e.id)
     ? placeOf(S, e.id)

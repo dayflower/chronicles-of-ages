@@ -821,6 +821,7 @@ function placeSheet(vm: FieldModel, on: Handlers) {
             { class: "small dim" },
             [x.name, x.why, ...x.warnings].filter(Boolean).join("／"),
           ),
+          x.hints.map((t) => h("span", { class: "hint small" }, t)),
         ),
       ),
     ),
