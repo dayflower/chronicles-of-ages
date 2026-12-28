@@ -4,6 +4,8 @@
 
 設計は [notes/001.PLAN.md](notes/001.PLAN.md) に定めています。測定した項目と未測定の項目は [notes/001.VERIFICATION.md](notes/001.VERIFICATION.md)（英語）にあります。
 
+<https://dayflower.github.io/chronicles-of-ages/> で遊べます。`main` に push すると、検査とビルドに通ったものが自動で配信されます。
+
 ## 実行
 
 Node.js 24 以降が必要です。テストとツールの TypeScript を Node.js で直接実行するためです。ゲーム自体は、ES Modules に対応したブラウザだけで動きます。
