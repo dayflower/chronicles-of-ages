@@ -5,11 +5,17 @@ import { test } from "node:test";
 import {
   applyOp,
   asInfo,
+  asPerson,
+  asRoute,
+  from,
   ofKind,
   placeOf,
   prop,
   routeBlockers,
 } from "../src/core/state.ts";
+import { siteOf } from "../src/core/writers.ts";
+import { situations } from "../src/simulation/actions.ts";
+import { wayHints } from "../src/simulation/hints.ts";
 import { project } from "../src/simulation/project.ts";
 import { start } from "../src/simulation/session.ts";
 import type { Definition, Session } from "../src/types.ts";
@@ -69,4 +75,46 @@ test("hints never name anybody the hero has neither met nor heard of", () => {
     });
   }
   assert.ok(hinted > 20);
+});
+
+test("a hint about a calamity tells where it can be quelled", () => {
+  const d = world(0),
+    s = start(d, 1),
+    blight = idOf(d, "錆の砂塵"),
+    road = from(s.S, "blocks", blight)[0].to,
+    site = present(siteOf(s.S, blight)),
+    name = present(s.S.ents[site].name),
+    end = asRoute(s.S, road).a,
+    helper = present(
+      ofKind(s.S, "person").find((p) => p !== d.hero && prop(s.S, p, "alive")),
+    );
+  const go = (to: string) =>
+    applyOp(s.S, { op: "move", type: "at", from: d.hero, to }, []);
+  const hint = () => wayHints(s, d, road).join("。");
+  const offered = () =>
+    situations(s, d).some((e) =>
+      e.actions.some((a) => a.kind === "quell" && a.target === blight),
+    );
+  s.pending = null;
+  s.seen.push(road, blight, helper);
+  s.visited = [end];
+  s.knownPlaces = [end];
+  applyOp(s.S, { op: "move", type: "at", from: helper, to: end }, []);
+  go(end);
+
+  asPerson(s.S, helper).caps.push({ op: "quell" });
+  assert.match(hint(), /居場所は、まだわからない/);
+  assert.ok(!hint().includes(name));
+  s.knownPlaces.push(site);
+  assert.ok(hint().includes(`錆の砂塵の居場所は、${name}だ`), hint());
+
+  asPerson(s.S, d.hero).caps.push({ op: "quell" });
+  assert.ok(hint().includes(`${name}へ行けば、今の自分たちの手で`), hint());
+  assert.ok(!offered());
+  s.knownPlaces = s.knownPlaces.filter((p) => p !== site);
+  assert.match(hint(), /居場所を突き止めれば、今の自分たちの手で/);
+  assert.ok(!hint().includes(name));
+  go(site);
+  assert.match(hint(), /ここで、今の自分たちの手で/);
+  assert.ok(offered());
 });

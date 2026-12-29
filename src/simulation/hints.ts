@@ -12,7 +12,7 @@ import {
   siteOfPlace,
   whereaboutsOf,
 } from "../core/state.ts";
-import { capHolders, capMatches } from "../core/writers.ts";
+import { capHolders, capMatches, siteOf } from "../core/writers.ts";
 import { nameOf } from "../language/describe.ts";
 import type { Cap, CapHolder, Definition, Session } from "../types.ts";
 import { known, lairOf } from "./actions.ts";
@@ -38,6 +38,18 @@ function beastHint({ S }: Session, id: string) {
     return `${n}の居場所を突き止め、討つか立ち去らせればよい`;
   const lair = lairOf(S, id);
   return `${lair ? `${nameOf(S, lair)}にいる` : ""}${n}を、討つか立ち去らせればよい`;
+}
+// A calamity can be quelled only where it sits, which need not be on the road it blocks.
+function spotOf(ses: Session, target: string, here: string | null) {
+  const site = siteOf(ses.S, target);
+  if (site === here) return { go: "ここで", lies: "の居場所は、ここだ" };
+  if (!site || !(ses.knownPlaces.includes(site) || ses.visited.includes(site)))
+    return {
+      go: "居場所を突き止めれば",
+      lies: "の居場所は、まだわからない",
+    };
+  const n = nameOf(ses.S, site);
+  return { go: `${n}へ行けば`, lies: `の居場所は、${n}だ` };
 }
 function remedyHint(
   ses: Session,
@@ -66,12 +78,13 @@ function remedyHint(
       );
     });
   const holders = capHolders(S, op, target);
+  const spot = op === "quell" ? spotOf(ses, target, here) : null;
   if (
     holders.some(
       ({ who }) => who === hero || (who && has(S, "accompanies", who, hero)),
     )
   )
-    return `${what}は、今の自分たちの手で${can}`;
+    return `${what}は、${spot ? `${spot.go}、` : ""}今の自分たちの手で${can}`;
   const lines = holders
     .filter((h) => found(h.who ?? h.via) || told(h))
     .map((h) => {
@@ -91,6 +104,9 @@ function remedyHint(
         : `${where}${n(id)}なら、${what}を${can}${bound}`;
     });
   return lines.length
-    ? [...new Set(lines)].slice(0, LIMIT).join("。")
+    ? [...new Set(lines)]
+        .slice(0, LIMIT)
+        .concat(spot ? `${what}${spot.lies}` : [])
+        .join("。")
     : `${what}を${can}者は、まだ見つかっていない`;
 }
