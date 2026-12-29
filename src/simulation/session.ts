@@ -16,6 +16,7 @@ import {
 } from "../core/expr.ts";
 import {
   dilemmas,
+  outrage,
   releaseOf,
   threatsTo,
   unsettled,
@@ -360,6 +361,12 @@ function commitChange(
     here = siteOfPlace(S, hero);
   const folk = ofKind(S, "person").filter((p) => alive(S, p));
   const before = Object.fromEntries(folk.map((p) => [p, utility(S, p)]));
+  // Whichever way a deed comes out, those it wronged hear of it.
+  const angered = spec.ops.flatMap((o) =>
+    o.op === "reveal" && o.public
+      ? (outrage(S, def, o.id, spec.kind === "atone") ?? [])
+      : [],
+  );
   const r = transact(S, def, spec.ops);
   if (!r.ok) return { ok: false, reason: r.reason };
   const actor = spec.actor,
@@ -402,6 +409,8 @@ function commitChange(
         },
         feelLog,
       );
+  for (const { victim, by, fall } of angered)
+    applyOp(S, { op: "feel", from: victim, to: by, delta: -fall }, feelLog);
   settle(S, def, feelLog);
   const c: Change = {
     id: `ch${++ses.counters.change}`,
@@ -938,28 +947,6 @@ function adoptValues(ses: Session, def: Definition) {
         about: culprit,
       });
       ses.queue.unshift({ type: "realize", info });
-    }
-  for (const h of ses.history)
-    if (
-      h.kind === "slay" &&
-      h.actor !== hero &&
-      h.seen &&
-      h.target &&
-      feels(S, hero, h.target) >= 45 &&
-      alive(S, h.actor) &&
-      !e.values.some((v) => v.id === `va-j${h.actor}`)
-    ) {
-      const cell = ofKind(S, "facility").find((f) => ent(S, f).cell);
-      e.values.push({
-        id: `va-j${h.actor}`,
-        kind: "justice",
-        desired: cell
-          ? or(rel("confinedIn", h.actor), eq(h.actor, "alive", false))
-          : eq(h.actor, "alive", false),
-        importance: 70,
-        reasons: [{ type: "grief", who: h.target, by: h.actor }],
-        about: h.actor,
-      });
     }
 }
 

@@ -107,7 +107,7 @@ function able(S: State, p: string, d: Delta) {
           capHolders(S, d.cap ?? "", d.target).find((h) => h.who === p)?.via ??
           null
         );
-      return hostile(S, p, d);
+      return null; // people never take each other's lives
     case "confine":
       return hostile(S, p, d);
     case "break":

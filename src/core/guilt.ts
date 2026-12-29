@@ -1,7 +1,7 @@
 // A hidden deed that one of the hero's own wishes turns on, done by somebody dear to the hero.
 // Everything about a wish that changes its meaning on the way starts from here.
 
-import type { State, Value } from "../types.ts";
+import type { Definition, State, Value } from "../types.ts";
 import {
   alive,
   asCreature,
@@ -115,3 +115,43 @@ export const confides = (S: State, p: string, i: string) => {
       ))
   );
 };
+
+// How much less somebody thinks of whoever wronged them once it is public.
+export const OUTRAGE = { death: 60, other: 30, told: 40 };
+
+// Whoever was wronged by the deed that a fact explains, and whether somebody died of it.
+// A beast let loose makes its keeper answer for those it killed.
+export function wrongOf(
+  S: State,
+  { past }: Pick<Definition, "past">,
+  info: string,
+) {
+  const { fact, change, beast } = asInfo(S, info);
+  if (fact !== "cause" && fact !== "deed") return null;
+  const deed = past.find((h) => h.id === change),
+    kill =
+      deed?.kind === "slay"
+        ? deed
+        : beast && past.find((h) => h.kind === "slay" && h.actor === beast),
+    victim = (kill || deed)?.victim;
+  return victim ? { victim, deadly: Boolean(kill) } : null;
+}
+// Who turns against the culprit if a fact became public now, and by how much.
+export function outrage(
+  S: State,
+  def: Pick<Definition, "past" | "initial">,
+  info: string,
+  confessed: boolean,
+) {
+  const { by, props } = asInfo(S, info),
+    wrong = wrongOf(S, def, info);
+  if (props.public || !by || !wrong || !alive(S, by)) return null;
+  const { victim, deadly } = wrong;
+  if (victim === by || ent(S, victim).protagonist || !alive(S, victim))
+    return null;
+  // What they knew all along already shows in how they feel.
+  if (has(def.initial, "knows", victim, info)) return null;
+  const full = (deadly ? OUTRAGE.death : OUTRAGE.other) / (confessed ? 2 : 1),
+    fall = full - (has(S, "knows", victim, info) ? OUTRAGE.told : 0);
+  return fall > 0 ? { victim, by, fall } : null;
+}

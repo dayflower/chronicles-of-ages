@@ -5,8 +5,10 @@ import {
   confides,
   dilemmas,
   motiveOf,
+  outrage,
   threatsTo,
   unsettled,
+  wrongOf,
 } from "../core/guilt.ts";
 import { gain, hypothetical, seeksOffice } from "../core/physics.ts";
 import { canonical, derive } from "../core/rng.ts";
@@ -214,6 +216,7 @@ export function cheapestOffer(
       !prop(S, n, "public") &&
       !hushed(S, n) &&
       !has(S, "knows", who, n) &&
+      wrongOf(S, def, n)?.victim !== who && // told to their face, not traded
       ["cause", "motive", "means", "law"].includes(asInfo(S, n).fact),
   );
   if (news && price <= 22)
@@ -1269,9 +1272,12 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
         ops,
         means: { type: "direct" },
         label: `${name}を通じ、${infoTopic(S, def, i)}を公にする`,
-        effects: effects.some((x) => x.startsWith(`${culprit}が`))
-          ? effects
-          : [`${culprit}の立場が危うくなる`, ...effects],
+        effects: [
+          ...(effects.some((x) => x.startsWith(`${culprit}が`))
+            ? effects
+            : [`${culprit}の立場が危うくなる`, ...effects]),
+          ...resentment(ctx, i, false),
+        ],
         notes: [...cost.notes, ...(outlook?.warnings ?? [])],
       });
       break;
@@ -1869,6 +1875,20 @@ function betrayal(
   };
 }
 
+// Who will think differently of the culprit once it is out.
+function resentment(
+  { S, def, seen }: Context,
+  info: string,
+  confessed: boolean,
+): string[] {
+  const x = outrage(S, def, info, confessed);
+  if (!x) return [];
+  const met = seen.has(x.victim) && !isLost(S, x.victim);
+  return [
+    `${met ? nameOf(S, x.victim) : "被害を受けた誰か"}の${nameOf(S, x.by)}を見る目が変わる`,
+  ];
+}
+
 // Facing somebody dear with what they did. What becomes of the matter is settled here for good.
 function confront(ctx: Context, q: string): ActionDraft[] {
   const { S, def, seen } = ctx,
@@ -1966,6 +1986,7 @@ function confront(ctx: Context, q: string): ActionDraft[] {
                   `${nameOf(S, p)}が${nameOf(S, asPerson(S, p).suspects?.who)}を許す`,
               ),
             ...(outcome?.effects ?? []),
+            ...resentment(ctx, info, true),
           ],
           notes: [
             `自ら語れば、${name}は今の立場を失わずに済む`,

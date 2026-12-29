@@ -1337,6 +1337,7 @@ function pendingView(
 function outcomeLines(ses: Session, def: Definition, c: Change) {
   const S = ses.S,
     seen = new Set(ses.seen),
+    exposed = c.diff.some((d) => d.key.endsWith(".public") && d.after),
     out: string[] = [];
   for (const d of c.diff) {
     const [id, key] = d.key.split("."),
@@ -1390,6 +1391,17 @@ function outcomeLines(ses: Session, def: Definition, c: Change) {
       out.push(
         `${nameOf(S, m[2])}の信頼が${Number(d.after ?? 0) > Number(d.before ?? 0) ? "増した" : "揺らいだ"}`,
       );
+    // Only the wronged turn against somebody at the moment a deed comes out.
+    if (
+      m &&
+      m[1] === "feels" &&
+      m[3] !== def.hero &&
+      exposed &&
+      seen.has(m[2]) &&
+      !isLost(S, m[2]) &&
+      Number(d.after ?? 0) < Number(d.before ?? 0)
+    )
+      out.push(`${nameOf(S, m[2])}の${nameOf(S, m[3])}を見る目が変わった`);
     if (
       m &&
       m[1] === "ownedBy" &&
