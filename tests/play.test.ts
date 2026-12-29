@@ -21,6 +21,7 @@ import { editProperty, inspect } from "../src/debug/inspect.ts";
 import { parseSave, SaveError, toSave } from "../src/persistence/storage.ts";
 import { cheapestOffer } from "../src/simulation/actions.ts";
 import { cardView, project } from "../src/simulation/project.ts";
+import { resolveText } from "../src/simulation/resolve.ts";
 import {
   manualOffer,
   reduce,
@@ -236,7 +237,13 @@ test("the story opens on the reason to move, and leaves what is going on here to
       s = start(d, 1),
       v = project(s, d);
     assert.ok(v.mode === "field" && v.pending?.type === "opening");
-    assert.match(v.pending.text, /手立て/);
+    const wish = present(
+      asPerson(s.S, d.hero).values.find(
+        (x) =>
+          x.id === s.endings.find((e) => e.type === "own")?.goals[0].valueId,
+      ),
+    );
+    assert.ok(v.pending.text.endsWith(resolveText(s, d, wish)));
     assert.ok([...v.place.people, ...v.things].some((x) => x.count));
     assert.equal(must(d, s, { type: "close" }).pending, null);
   }

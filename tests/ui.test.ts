@@ -178,7 +178,7 @@ test("the whole interface can be driven from the title into play, menus and comb
     "generation without a Worker finished",
   );
   assert.equal(location.hash, "#v=1&w=8&p=5");
-  assert.match(app.textContent, /手立て/);
+  assert.match(app.textContent, /は、足を止めた/);
   const named = (t: string) => {
     const b = buttons().find((x) => x.textContent === t);
     assert.ok(b, t);

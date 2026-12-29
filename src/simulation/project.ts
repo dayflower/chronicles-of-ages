@@ -83,6 +83,7 @@ import { chronicle, disclosure, epilogue, historyText } from "./epilogue.ts";
 import { encounterText, offerText, prepareText } from "./facing.ts";
 import { confided, heardWish } from "./greeting.ts";
 import { wayHints } from "./hints.ts";
+import { resolveText } from "./resolve.ts";
 import { interceptOptions } from "./session.ts";
 
 // The three screens of a running game. Everything the presentation layer may know is in here.
@@ -1178,7 +1179,7 @@ function introText(ses: Session, def: Definition) {
     lines.push(
       state,
       valueReason(S, def, v, hero) ? `${valueReason(S, def, v, hero)}。` : "",
-      `${goalText(S, def, v, null)}手立てを、探さなければならない。`,
+      resolveText(ses, def, v),
     );
   }
   return lines.join("");
