@@ -43,7 +43,14 @@ import type {
   State,
 } from "../types.ts";
 import { neverRan } from "./actions.ts";
-import { afterwards, captivity, death, illness, regard } from "./afterwards.ts";
+import {
+  afterwards,
+  captivity,
+  death,
+  fulfilment,
+  illness,
+  regard,
+} from "./afterwards.ts";
 
 export function epilogue(ses: Session, def: Definition) {
   const S = ses.S,
@@ -130,12 +137,7 @@ export function epilogue(ses: Session, def: Definition) {
         )
       )
         lines.push("無理に連れ戻された日のことを、長く忘れなかった");
-      if (got?.kind === "reunion")
-        lines.push(`${n(got.about)}の無事を知り、もう胸を痛めることはなかった`);
-      else if (got)
-        lines.push(
-          `${goalText(S, def, got, got.kind === "home" ? p : null)}という願いは叶っていた`,
-        );
+      if (got) lines.push(...fulfilment(ses, def, p, got, lines));
       else if (prop(S, p, "ailing")) {
         const ailment = illness(ses, def, p, lines);
         if (ailment) lines.push(ailment);
@@ -154,7 +156,7 @@ export function epilogue(ses: Session, def: Definition) {
         lines.push(
           `${n(denied.reasons[0].who)}の仇を討つ機会は、二度と訪れなかった`,
         );
-      const feeling = regard(ses, def, p);
+      const feeling = regard(ses, def, p, lines);
       if (feeling) lines.push(feeling);
       return { ...who, text: lines.map(sentence).join("") };
     });

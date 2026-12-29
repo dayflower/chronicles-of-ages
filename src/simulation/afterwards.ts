@@ -1,6 +1,6 @@
 // How somebody spent the days after the ending, told from what is true of them rather than from their role alone.
 
-import { evaluate } from "../core/expr.ts";
+import { concerns, evaluate } from "../core/expr.ts";
 import {
   activePhenomenon,
   alive,
@@ -22,6 +22,7 @@ import {
 } from "../core/state.ts";
 import { NEEDS } from "../data/semantics.ts";
 import {
+  goalText,
   infoTopic,
   nameOf,
   phrase,
@@ -407,14 +408,19 @@ function resentment(ses: Session, def: Definition, p: string) {
     ? `${hero}とは、最後まで打ち解けなかった`
     : `${hero}の名を聞くと、今も顔を背ける`;
 }
-function fondness(ses: Session, def: Definition, p: string) {
+function fondness(ses: Session, def: Definition, p: string, before: string[]) {
   const S = ses.S,
     hero = nameOf(S, def.hero),
     h = turning(ses, def, p, 1),
     x = h?.target;
   if (one(S, "confinedIn", p))
     return `${hero}が迎えに来る日を、最後まで信じていた`;
-  if (h?.kind === "give" && x && one(S, "ownedBy", x) === p)
+  if (
+    h?.kind === "give" &&
+    x &&
+    one(S, "ownedBy", x) === p &&
+    !before.some((t) => t.includes(nameOf(S, x)))
+  )
     return `${hero}から受け取った${nameOf(S, x)}を、大切にし続けた`;
   const word = tieWord(S, def.hero, p);
   if (word && word !== "かつての恋人" && !one(S, "accompanies", p))
@@ -424,8 +430,101 @@ function fondness(ses: Session, def: Definition, p: string) {
   return `${hero}の話をするときは、いつも笑っていたという`;
 }
 // What somebody thought of the hero in the end; null if they had no strong feelings.
-export function regard(ses: Session, def: Definition, p: string) {
+export function regard(
+  ses: Session,
+  def: Definition,
+  p: string,
+  before: string[], // what has been said of them already
+) {
   const v = feels(ses.S, p, def.hero);
-  if (v >= 50) return fondness(ses, def, p);
+  if (v >= 50) return fondness(ses, def, p, before);
   return v <= -40 ? resentment(ses, def, p) : null;
+}
+
+// What it meant to somebody that a wish of theirs came true.
+function joy(S: State, def: Definition, p: string, v: Value) {
+  const x = v.about,
+    n = nameOf(S, x);
+  switch (v.kind) {
+    case "loved":
+    case "relief":
+      return x === p
+        ? "病は癒え、もう床に伏すことはなかった"
+        : `${called(S, x, p)}が元気でいることを、誰よりも喜んだ`;
+    case "free":
+      return x === p
+        ? "自由の身になった日のことを、長く忘れなかった"
+        : `${called(S, x, p)}が自由の身になった日のことを、幾度も語った`;
+    case "lifeline": {
+      const need = asFacility(S, x).need;
+      return need
+        ? `${n}が動き出し、もう${NEEDS[need].lack}に悩まされることはなかった`
+        : null;
+    }
+    case "duty":
+    case "devotion":
+      return `${n}が再び動き出した日のことを、誇らしげに語った`;
+    case "rival":
+      return `${n}が動き出し、ようやく胸をなでおろした`;
+    case "calm":
+      return `${n}が収まり、怯えずに眠れるようになった`;
+    case "founding":
+      return `${n}が初めて動いた日を、生涯の誇りにした`;
+    case "relic":
+      return `手元に戻った${n}を、二度と手放さなかった`;
+    case "prize":
+      return `ようやく手に入れた${n}を、片時も離さなかった`;
+    case "home":
+      return `故郷の${n}に、再び帰り着くことができた`;
+    case "office":
+      return `${n}の座に返り咲いた`;
+    case "seat":
+      return `${n}の座に就いた日のことを、長く誇りにしていた`;
+    case "avenge":
+      return `${nameOf(S, v.reasons[0].who)}の仇が討たれたことを、墓前に報告した`;
+    case "peace":
+      return `${n}とのわだかまりは解け、再び言葉を交わすようになった`;
+    case "truth":
+      return `${infoTopic(S, def, x)}が明らかになり、長く抱えてきた問いに答えを得た`;
+    case "reunion":
+      return `${n}の無事を知り、もう胸を痛めることはなかった`;
+    default:
+      return `${goalText(S, def, v, null)}という願いは叶っていた`;
+  }
+}
+// A wish that came true, and what they made of it if they know that it was the hero's doing.
+export function fulfilment(
+  ses: Session,
+  def: Definition,
+  p: string,
+  v: Value,
+  before: string[],
+) {
+  const S = ses.S,
+    hero = nameOf(S, def.hero),
+    // Their own release may have been told already.
+    text =
+      v.kind === "free" &&
+      v.about === p &&
+      before.some((t) => t.includes("捕らわれていた日々"))
+        ? null
+        : joy(S, def, p, v),
+    deed = ses.history.findLast((h) =>
+      h.diff.some((d) => concerns(v.desired, d.key)),
+    ),
+    aware =
+      text !== null &&
+      deed?.actor === def.hero &&
+      (deed.public || deed.observers?.includes(p)),
+    feeling = feels(S, p, def.hero);
+  return [
+    ...(text ? [text] : []),
+    // Strong affection has a line of its own.
+    ...(aware && feeling >= 10 && feeling < 50
+      ? [`それが${hero}の働きだったことも、忘れなかった`]
+      : []),
+    ...(aware && feeling <= -15
+      ? [`それが${hero}のおかげだとは、認めようとしなかった`]
+      : []),
+  ];
 }

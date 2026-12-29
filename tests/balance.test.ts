@@ -172,9 +172,9 @@ test("the epilogue does not call a wish fulfilled when only feelings changed", (
       };
       assert.doesNotMatch(
         tell(`feels:${wish.about}>${d.hero}`),
-        /願いは叶って/,
+        /元気でいることを/,
       );
-      assert.match(tell(`${wish.about}.ailing`), /願いは叶って/);
+      assert.match(tell(`${wish.about}.ailing`), /元気でいることを/);
       checked++;
     }
   }

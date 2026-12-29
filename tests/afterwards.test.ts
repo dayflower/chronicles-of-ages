@@ -260,3 +260,49 @@ test("an ailment is told by its cause, and not twice", () => {
     }
   assert.ok(kinds.size >= 3, String(kinds.size));
 });
+
+test("a wish that came true credits the hero only if its holder knows of the deed", () => {
+  let checked = 0;
+  for (const d of SAMPLE)
+    for (const p of folk(d)) {
+      const wish = asPerson(d.initial, p).values.find(
+        (v) => v.kind === "relic" && evaluate(d.initial, v.desired),
+      );
+      if (!wish) continue;
+      const as = (feeling: number, known: boolean) =>
+        tell(d, p, [wish.about], (s) => {
+          asPerson(s.S, p).values = [structuredClone(wish)];
+          sway(s, d, p, feeling);
+          s.history.push(
+            change({
+              kind: "give",
+              actor: d.hero,
+              target: wish.about,
+              observers: known ? [p] : [],
+              diff: [
+                {
+                  key: `ownedBy:${wish.about}>${p}`,
+                  before: null,
+                  after: true,
+                },
+              ],
+            }),
+          );
+        });
+      const back = `手元に戻った${nameOf(d.initial, wish.about)}`;
+      for (const [feeling, known] of [
+        [20, true],
+        [20, false],
+        [-20, true],
+        [60, true],
+      ] as const)
+        assert.ok(as(feeling, known).includes(back));
+      assert.match(as(20, true), /働きだったこと/);
+      assert.doesNotMatch(as(20, false), /働きだったこと|おかげだとは/);
+      assert.match(as(-20, true), /おかげだとは、認めよう/);
+      // The gift itself is not told a second time.
+      assert.doesNotMatch(as(60, true), /から受け取った|働きだったこと/);
+      checked++;
+    }
+  assert.ok(checked >= 5, String(checked));
+});
