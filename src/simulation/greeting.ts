@@ -45,7 +45,7 @@ const BUSY: Record<string, string> = {
   見習い: "慌てて居住まいを正した",
 };
 // How often the hero has turned to somebody of their own accord, this time included.
-const visits = (ses: Session, q: string) =>
+export const visits = (ses: Session, q: string) =>
   ses.commands.filter((c) => c.type === "open" && c.target === q).length;
 // Still in the same talk, back from the outcome of an act.
 const lingering = (ses: Session, q: string) => {

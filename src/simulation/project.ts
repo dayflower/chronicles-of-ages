@@ -80,6 +80,7 @@ import { choices, facilityState, known, subjects } from "./actions.ts";
 import { type Bearings, bearings } from "./bearings.ts";
 import { encounterActions } from "./encounters.ts";
 import { chronicle, disclosure, epilogue, historyText } from "./epilogue.ts";
+import { encounterText, offerText, prepareText } from "./facing.ts";
 import { confided, heardWish } from "./greeting.ts";
 import { wayHints } from "./hints.ts";
 import { interceptOptions } from "./session.ts";
@@ -1275,10 +1276,7 @@ function pendingView(
         type: "offer" as const,
         title:
           P.reason === "thanks" ? `${n(P.from)}からの礼` : "身についたもの",
-        text:
-          P.reason === "thanks"
-            ? `${n(P.from)}が、${n(P.item)}を差し出した。`
-            : "この経験を、これからの戦いの糧にするだろうか。",
+        text: offerText(ses, def, P),
         card: P.card ? cardView(def, S, def.cards[P.card]) : null,
         item: P.item ? n(P.item) : null,
       };
@@ -1319,9 +1317,7 @@ function pendingView(
       return {
         type: "encounter" as const,
         title: beast ? `行く手の${e.name}` : `${n(P.route)}での出会い`,
-        text: beast
-          ? `${n(P.route)}で${e.name}が行く手を塞いだ。${{ hungry: "飢えた目でこちらを見ている。", territorial: "縄張りを譲る気はないようだ。", wary: "こちらの出方をうかがっている。" }[beast.temper]}`
-          : `${n(P.route)}の途中で、${withRole(S, P.who)}と行き合った。`,
+        text: encounterText(ses, def, P),
         options: encounterActions(ses, def, P).map((a) => ({
           id: a.id,
           label: a.label,
@@ -1335,7 +1331,7 @@ function pendingView(
       return {
         type: "prepare" as const,
         title: `${n(P.foe)}との戦い`,
-        text: "相手はまだ動かない。退くなら、今のうちだ。",
+        text: prepareText(ses, def, P),
         deck: ses.deck.length,
       };
     default:
