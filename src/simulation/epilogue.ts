@@ -43,6 +43,7 @@ import type {
   State,
 } from "../types.ts";
 import { neverRan } from "./actions.ts";
+import { afterwards, illness } from "./afterwards.ts";
 
 export function epilogue(ses: Session, def: Definition) {
   const S = ses.S,
@@ -75,7 +76,8 @@ export function epilogue(ses: Session, def: Definition) {
         };
       const lines: string[] = [];
       const { met, word, sheltered } = asPerson(S, p).props,
-        waits = missedBy(ses, p, hero).map(n).join("と");
+        waits = missedBy(ses, p, hero).map(n).join("と"),
+        post = one(S, "staffs", p);
       if (sheltered)
         lines.push(
           `${name}は、${n(placeOf(S, p))}で静かに暮らした。その居場所を知るのは${n(hero)}だけだった`,
@@ -96,15 +98,21 @@ export function epilogue(ses: Session, def: Definition) {
         );
       else if (one(S, "accompanies", p))
         lines.push(`${name}は、その後も${n(hero)}の旅に付き合った`);
-      else if (one(S, "staffs", p))
-        lines.push(`${name}は、${n(one(S, "staffs", p))}の持ち場を守り続けた`);
-      else if (met && word && placeOf(S, p) !== asPerson(S, p).home)
+      else if (!post && met && word && placeOf(S, p) !== asPerson(S, p).home)
         lines.push(
           `${name}は帰らなかったが、その無事は待つ人のもとへ届いていた`,
         );
-      else if (met)
+      else if (!post && met)
         lines.push(`${name}は、${n(placeOf(S, p))}に帰り、再び人々と暮らした`);
-      else lines.push(`${name}は、${n(placeOf(S, p))}で日々を送った`);
+      else
+        lines.push(
+          `${name}は、${afterwards(
+            ses,
+            def,
+            p,
+            affairs(S, hero).some((a) => a.by === p),
+          )}`,
+        );
       lines.push(...aftermath(ses, def, p));
       const got = asPerson(S, p)
         .values.filter(
@@ -129,7 +137,7 @@ export function epilogue(ses: Session, def: Definition) {
         lines.push(
           `${goalText(S, def, got, got.kind === "home" ? p : null)}という願いは叶っていた`,
         );
-      else if (prop(S, p, "ailing")) lines.push("体の不調は最後まで残った");
+      else if (prop(S, p, "ailing")) lines.push(illness(ses, def, p));
       const rival = asPerson(S, p).values.find(
         (v) => v.kind === "seat" && one(S, "heldBy", v.about) === hero,
       );
