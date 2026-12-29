@@ -1156,6 +1156,11 @@ export type Command =
   | { type: "claim" }
   | { type: "retry" }
   | { type: "retreat" };
+// The wish somebody last told the hero of, which may have changed since without the hero knowing.
+export interface Heard {
+  wish: string; // the ID of the value
+  done: boolean; // the hero knows that it came true
+}
 export interface Session {
   schemaVersion: number;
   generatorVersion: number;
@@ -1177,6 +1182,7 @@ export interface Session {
   recentRoutes: string[];
   prevented: string[];
   memories: string[];
+  heard?: Record<string, Heard>; // by person; saves from before this was kept lack it
   stats: { battlesWon: number; battlesLost: number; moves: number };
   commands: Command[];
   notice: string | null;

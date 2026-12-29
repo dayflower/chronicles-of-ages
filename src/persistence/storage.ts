@@ -182,6 +182,18 @@ export function parseSave(text: unknown): LoadedSave {
     !Array.isArray(s.commands)
   )
     bad("進行データが欠けています");
+  if (
+    s.heard !== undefined &&
+    (!s.heard ||
+      typeof s.heard !== "object" ||
+      Object.entries<Untrusted>(s.heard).some(
+        ([p, h]) =>
+          s.S.ents[p]?.kind !== "person" ||
+          typeof h?.wish !== "string" ||
+          typeof h.done !== "boolean",
+      ))
+  )
+    bad("聞いた願いの記録が不正です");
   const ids = new Set();
   for (const c of s.deck) {
     if (

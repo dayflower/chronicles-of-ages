@@ -80,6 +80,7 @@ import { choices, facilityState, known, subjects } from "./actions.ts";
 import { type Bearings, bearings } from "./bearings.ts";
 import { encounterActions } from "./encounters.ts";
 import { chronicle, disclosure, epilogue, historyText } from "./epilogue.ts";
+import { confided, heardWish } from "./greeting.ts";
 import { wayHints } from "./hints.ts";
 import { interceptOptions } from "./session.ts";
 
@@ -376,6 +377,13 @@ const tieTexts = (S: State, p: string, hero: string, scope: Scope) =>
   [...new Set(asPerson(S, p).ties.map((t) => t.to))]
     .filter((q) => q === hero || scope.seen(q))
     .map((q) => tieText(S, p, q, q === hero ? "あなた" : nameOf(S, q)));
+function heardView(ses: Session, def: Definition, p: string) {
+  const h = ses.heard?.[p],
+    v = h && heardWish(ses.S, p, h);
+  return v && alive(ses.S, p)
+    ? { text: goalText(ses.S, def, v, null), done: h.done }
+    : null;
+}
 function peopleViews(ses: Session, def: Definition, scope: Scope) {
   const S = ses.S,
     hero = def.hero,
@@ -407,6 +415,8 @@ function peopleViews(ses: Session, def: Definition, scope: Scope) {
           ? n(placeOf(S, p))
           : null,
       feeling: feelWord(feels(S, p, hero)),
+      // As it was last told, which may be out of date.
+      wish: heardView(ses, def, p),
       tone: feelTone(feels(S, p, hero)),
       gender: genderWord(S, p),
       ties: tieTexts(S, p, hero, scope),
@@ -1047,9 +1057,12 @@ function personView(ses: Session, def: Definition, s: Subject, say: Bearings) {
     goods = new Map<string, Action[]>();
   for (const a of of("trade").flatMap((e) => e.actions))
     goods.set(a.target, [...(goods.get(a.target) ?? []), a]);
-  const line = of("talk")[0]?.text;
+  const line = of("talk")[0]?.text,
+    wish = confided(S, def, s.id);
   return {
     say: line === undefined ? null : say(line),
+    // Kept in sight while the talk goes on, after they have spoken of it.
+    wish: line !== undefined && wish ? goalText(S, def, wish, null) : null,
     troubles: troubles.map((e) => ({ text: say(e.text), actions: acts([e]) })),
     talk: [
       ...acts(of("talk", "errand")),

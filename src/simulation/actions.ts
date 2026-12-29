@@ -52,12 +52,10 @@ import {
   stepsToward,
   waitingFor,
 } from "../core/writers.ts";
-import { outOfTouch } from "../generation/endings.ts";
 import {
   absenceText,
   destination,
   eventNoun,
-  goalText,
   infoTopic,
   nameOf,
   phrase,
@@ -84,6 +82,7 @@ import type {
   Subject,
   Terms,
 } from "../types.ts";
+import { greeting } from "./greeting.ts";
 import { weigh } from "./losses.ts";
 
 export interface Context {
@@ -1350,14 +1349,7 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
       notes: [`${name}のカードを失う`],
     });
   if (talk.length)
-    add(
-      q,
-      "talk",
-      `${e.roleWord}の${name}`,
-      talkText(S, def, q, like),
-      talk,
-      25,
-    );
+    add(q, "talk", `${e.roleWord}の${name}`, greeting(ses, def, q), talk, 25);
 
   // Someone with the right ability can be asked to travel to where it is needed.
   if (free && !mate && !one(S, "staffs", q)) {
@@ -2258,31 +2250,4 @@ function services(
         s === "hone" && honed ? 0.5 : 0,
       ),
     );
-}
-function talkText(S: State, def: Definition, q: string, like: number) {
-  const e = asPerson(S, q),
-    name = nameOf(S, q);
-  const worry = e.values
-    .filter(
-      (v) =>
-        !evaluate(S, v.desired) &&
-        !["secret", "grudge", "claim"].includes(v.kind) &&
-        !outOfTouch(S, v),
-    )
-    .sort((a, b) => b.importance - a.importance)[0];
-  const mood =
-    like >= 40
-      ? `${name}は親しげに迎えてくれた。`
-      : like <= -30
-        ? `${name}は険しい目を向けてくる。`
-        : `${name}がこちらに気づいた。`;
-  if (e.suspects?.who === def.hero && like < 20) {
-    const h = def.past.find(
-      (x) => x.id === asInfo(S, e.suspects?.info as string).change,
-    );
-    if (h) return `${mood}「${eventNoun(S, h)}は、おまえのせいだ」`;
-  }
-  return worry && like > -30
-    ? `${mood}「${worry.kind === "home" ? `故郷の${nameOf(S, worry.about)}へ帰りたい` : goalText(S, def, worry, null, "want")}。それが願いだ」`
-    : mood;
 }

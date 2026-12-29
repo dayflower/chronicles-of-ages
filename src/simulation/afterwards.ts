@@ -31,7 +31,6 @@ import {
   withRole,
 } from "../language/describe.ts";
 import type {
-  Change,
   ChangeKind,
   Definition,
   MeansType,
@@ -40,6 +39,7 @@ import type {
   Value,
 } from "../types.ts";
 import { neverRan } from "./actions.ts";
+import { moved, turning } from "./deeds.ts";
 
 // What people of a role do when nothing else about them stands out.
 const TRADES: Record<string, string> = {
@@ -335,29 +335,6 @@ export function captivity(ses: Session, def: Definition, p: string) {
   ];
 }
 
-// The deed of the hero that moved somebody's feelings the most in one direction.
-function turning(ses: Session, def: Definition, p: string, sign: 1 | -1) {
-  const key = `feels:${p}>${def.hero}`;
-  return ses.history
-    .filter((h) => h.actor === def.hero)
-    .map((h) => ({
-      h,
-      by: h.diff
-        .filter((d) => d.key === key)
-        .reduce((a, d) => a + Number(d.after ?? 0) - Number(d.before ?? 0), 0),
-    }))
-    .filter((x) => x.by * sign >= 5)
-    .sort(
-      (a, b) =>
-        // Nothing weighs more than a death.
-        Number(b.h.kind === "slay") - Number(a.h.kind === "slay") ||
-        Math.abs(b.by) - Math.abs(a.by),
-    )[0]?.h;
-}
-const moved = (h: Change, item: string, p: string, gained: boolean) =>
-  h.diff.some(
-    (d) => d.key === `ownedBy:${item}>${p}` && Boolean(d.after) === gained,
-  );
 // Deeds that read well as something held against the hero.
 const HELD_AGAINST: ChangeKind[] = [
   "slay",

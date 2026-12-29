@@ -997,6 +997,12 @@ const peoplePane = (vm: FieldModel, on: Handlers) => [
               ? `${p.lost ? "行方が知れない。" : ""}${p.feeling}${p.place ? `。最後に知った居場所は${p.place}` : ""}`
               : "もうこの世にいない",
           ),
+          p.wish &&
+            h(
+              "span",
+              { class: "small" },
+              `聞いた願い：${p.wish.text}${p.wish.done ? "（叶った）" : ""}`,
+            ),
         ),
       ),
     ),
@@ -1149,6 +1155,7 @@ export function dialog(vm: FieldModel, ui: UiState, on: Handlers) {
               [who.body, who.gender, ...who.office, ...who.ties].join("／"),
             ),
             h("span", { class: "small" }, who.feeling),
+            P.wish && h("span", { class: "small" }, `願い：${P.wish}`),
           ),
         ),
       P.say && h("p", { class: "prose" }, P.say),

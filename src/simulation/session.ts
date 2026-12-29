@@ -85,6 +85,7 @@ import type {
 } from "../types.ts";
 import { choices, itemWorth, known, situations, subjects } from "./actions.ts";
 import { encounterActions, startEncounter } from "./encounters.ts";
+import { listen } from "./greeting.ts";
 import { bestReaction } from "./reactions.ts";
 
 const clone = <T>(x: T): T => structuredClone(x);
@@ -128,6 +129,7 @@ export function start(def: Definition, playSeed: number): Session {
     recentRoutes: [],
     prevented: [],
     memories: [],
+    heard: {},
     stats: { battlesWon: 0, battlesLost: 0, moves: 0 },
     commands: [],
     notice: null,
@@ -994,11 +996,18 @@ export function reduce(
     changes: [],
     error: reason,
   });
-  const done = (): Reduction => ({
-    session: ses,
-    changes: ses.history.slice(prev.history.length),
-    error: null,
-  });
+  const done = (): Reduction => {
+    const changes = ses.history.slice(prev.history.length),
+      target = ses.pending?.type === "event" ? ses.pending.target : null,
+      talk =
+        target !== null &&
+        ent(ses.S, target)?.kind === "person" &&
+        subjects(ses, def)
+          .find((s) => s.id === target)
+          ?.situations.some((e) => e.topic === "talk");
+    listen(ses, def, changes, talk ? target : null);
+    return { session: ses, changes, error: null };
+  };
   if (ses.over) return fail("この物語はもう結ばれている");
   const S = ses.S,
     hero = def.hero,
