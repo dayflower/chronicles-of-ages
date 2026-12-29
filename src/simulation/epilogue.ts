@@ -136,7 +136,10 @@ export function epilogue(ses: Session, def: Definition) {
         lines.push(
           `${goalText(S, def, got, got.kind === "home" ? p : null)}という願いは叶っていた`,
         );
-      else if (prop(S, p, "ailing")) lines.push(illness(ses, def, p));
+      else if (prop(S, p, "ailing")) {
+        const ailment = illness(ses, def, p, lines);
+        if (ailment) lines.push(ailment);
+      }
       const rival = asPerson(S, p).values.find(
         (v) => v.kind === "seat" && one(S, "heldBy", v.about) === hero,
       );

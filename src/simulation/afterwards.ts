@@ -2,6 +2,7 @@
 
 import { evaluate } from "../core/expr.ts";
 import {
+  activePhenomenon,
   alive,
   asFacility,
   asInfo,
@@ -183,24 +184,75 @@ export function afterwards(
     return `${where}${nameOf(S, support)}に支えられて暮らした`;
   return `${place}で日々を送った`;
 }
-// How somebody lived with an illness that nobody cured.
-export function illness(ses: Session, def: Definition, p: string) {
-  const S: State = ses.S;
-  const nurse = ofKind(S, "person").find(
-    (q) =>
-      q !== p &&
-      q !== def.hero &&
-      ses.seen.includes(q) &&
-      isFree(S, q) &&
-      !one(S, "accompanies", q) &&
-      placeOf(S, q) === placeOf(S, p) &&
-      asPerson(S, q).values.some((v) => v.kind === "loved" && v.about === p),
-  );
+// What going without each need was like.
+const WANT: Record<string, string> = {
+  breath: "息苦しさが続いた",
+  warmth: "凍える夜が続いた",
+  coolness: "熱にうなされる夜が続いた",
+  water: "渇きが癒えることはなかった",
+  food: "飢えをしのぐ日々が続いた",
+  light: "目の濁りは晴れなかった",
+  sleep: "眠れない夜が続いた",
+  memory: "思い出せないことが増えていった",
+  name: "名を呼ばれても気づかないことが増えていった",
+  footing: "目まいは治まらなかった",
+  tuning: "体の軋みは消えなかった",
+  brine: "鱗は乾いていく一方だった",
+};
+// How somebody lived with an ailment that nobody cured, told by its cause.
+// `before` is what has been said of them already; null if nothing is left to add.
+export function illness(
+  ses: Session,
+  def: Definition,
+  p: string,
+  before: string[],
+) {
+  const S: State = ses.S,
+    life = asPerson(S, p).lifeline,
+    need = life && !prop(S, life, "working") ? asFacility(S, life).need : null,
+    told =
+      need !== null &&
+      before.some((t) => t.includes(`${NEEDS[need].lack}に耐える`)),
+    blight = to(S, "at", placeOf(S, p) ?? "")
+      .map((r) => r.from)
+      .find((x) => {
+        const e = ent(S, x);
+        return (
+          e.kind === "phenomenon" &&
+          e.ails &&
+          activePhenomenon(S, x) &&
+          ses.seen.includes(x)
+        );
+      }),
+    nurse = ofKind(S, "person").find(
+      (q) =>
+        q !== p &&
+        q !== def.hero &&
+        ses.seen.includes(q) &&
+        isFree(S, q) &&
+        !one(S, "accompanies", q) &&
+        placeOf(S, q) === placeOf(S, p) &&
+        asPerson(S, q).values.some((v) => v.kind === "loved" && v.about === p),
+    );
   if (nurse)
-    return `体の不調は残ったが、そばにはいつも${nameOf(S, nurse)}がいた`;
-  return one(S, "staffs", p) && isFree(S, p)
-    ? "体の不調を抱えていたが、休もうとはしなかった"
-    : "体の不調は最後まで残った";
+    return `${told ? "それでも" : "体の不調は残ったが"}、そばにはいつも${nameOf(S, nurse)}がいた`;
+  if (life && need && !told) {
+    if (one(S, "staffs", p) === life)
+      return before.some((t) => t.includes(KEEPING))
+        ? `その間も、${WANT[need]}`
+        : `その持ち場は止まったままで、${WANT[need]}`;
+    return ses.seen.includes(life)
+      ? `${nameOf(S, life)}が止まったままで、${WANT[need]}`
+      : `必要なものが手に入らないまま、${WANT[need]}`;
+  }
+  if (blight) return `${nameOf(S, blight)}に、体を蝕まれ続けた`;
+  if (told && !prop(S, p, "illness")) return null;
+  if (one(S, "staffs", p) && isFree(S, p))
+    return "病を抱えていたが、休もうとはしなかった";
+  const far = devoted(ses, def, p);
+  return far
+    ? `病は癒えず、離れて暮らす${called(S, far, p)}を心配させ続けた`
+    : "病は、最後まで癒えなかった";
 }
 
 // Somebody free who holds p dear and whose own line does not speak of p already.

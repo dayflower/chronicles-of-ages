@@ -228,3 +228,35 @@ test("why somebody was locked up is told only once the hero knows it", () => {
     }
   assert.ok(checked >= 2, String(checked));
 });
+
+test("an ailment is told by its cause, and not twice", () => {
+  const kinds = new Set<string>();
+  for (const d of SAMPLE)
+    for (const p of folk(d)) {
+      const { lifeline, values } = asPerson(d.initial, p);
+      if (!lifeline || one(d.initial, "staffs", p) === lifeline) continue;
+      const wish = values.find(
+        (v) => v.kind === "lifeline" && v.about === lifeline,
+      );
+      if (!wish) continue;
+      const as = (wished: boolean, ill: boolean) =>
+        tell(d, p, [lifeline], (s) => {
+          asPerson(s.S, p).values = wished ? [structuredClone(wish)] : [];
+          Object.assign(s.S.ents[lifeline].props, { working: false });
+          Object.assign(s.S.ents[p].props, { ailing: true, illness: ill });
+          for (const x of ofKind(s.S, "phenomenon"))
+            s.S.ents[x].props.strength = 0;
+        });
+      const suffering = as(true, false);
+      if (!suffering.includes("に耐える日々")) continue; // a facility that never ran
+      assert.doesNotMatch(suffering, /止まったままで|病は|不調/);
+      assert.match(as(true, true), /病/);
+      assert.ok(
+        as(false, false).includes(
+          `${nameOf(d.initial, lifeline)}が止まったままで、`,
+        ),
+      );
+      kinds.add(lifeline);
+    }
+  assert.ok(kinds.size >= 3, String(kinds.size));
+});
