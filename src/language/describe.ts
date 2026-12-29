@@ -1,6 +1,6 @@
 // Turns typed changes, conditions and motives into short Japanese. Never mentions facts the caller did not pass.
 
-import { parts } from "../core/expr.ts";
+import { evaluate, parts } from "../core/expr.ts";
 import {
   alive,
   asCreature,
@@ -308,7 +308,7 @@ export function reasonText(S: State, def: Definition, h: PastChange) {
         .flatMap((e) => e.values ?? [])
         .find((x) => x.id === r.value);
       return v
-        ? `${actor}には「${goalText(S, def, v, FOR_ONESELF.includes(v.kind) ? null : h.actor)}」という願いがあったからだった`
+        ? `${actor}には「${goalText(S, def, v, FOR_ONESELF.includes(v.kind) ? null : h.actor, "dict", true)}」という願いがあったからだった`
         : `${actor}に得があったからだった`;
     }
     case "quarrel":
@@ -333,7 +333,7 @@ export function reasonText(S: State, def: Definition, h: PastChange) {
 }
 
 // Wishes that are always for whoever holds them, so that their own words leave the holder out.
-const FOR_ONESELF: ValueKind[] = ["seat", "prize", "founding"];
+const FOR_ONESELF: ValueKind[] = ["seat", "prize", "founding", "office"];
 type GoalLike = Pick<Value, "kind" | "about" | "reasons">;
 export function goalText(
   S: State,
@@ -341,6 +341,7 @@ export function goalText(
   v: GoalLike,
   holder: string | null,
   form: VerbForm = "dict",
+  kept = false, // the office was never lost; a wish that is still open is about a lost one
 ) {
   const n = (id: string | null | undefined) => nameOf(S, id),
     a = v.about,
@@ -375,7 +376,12 @@ export function goalText(
       V("取り戻す", 5),
     );
   if (k === "office" || k === "claim")
-    return say(`${n(a)}の座を${holder ? `${n(holder)}に` : ""}`, V("保つ", 5));
+    return kept
+      ? say(`${n(a)}の座を${holder ? `${n(holder)}に` : ""}`, V("保つ", 5))
+      : say(
+          `${n(a)}の座を${holder ? `${n(holder)}の手に` : ""}`,
+          V("取り戻す", 5),
+        );
   if (k === "home")
     return say(
       `${holder ? `${n(holder)}を` : ""}故郷の${n(a)}へ`,
@@ -429,7 +435,16 @@ export const endingText = (
       const f = i === e.goals.length - 1 ? form : "te";
       return (
         heroGoalText(S, def, g, f) ??
-        goalText(S, def, g, g.holder === def.hero ? null : g.holder, f)
+        goalText(
+          S,
+          def,
+          g,
+          g.holder === def.hero ? null : g.holder,
+          f,
+          // Only beside another goal can one be fulfilled from the start. The present state must not
+          // count, or the title would change once the office is regained.
+          e.goals.length > 1 && evaluate(def.initial ?? S, g.desired) === true,
+        )
       );
     })
     .join("、");

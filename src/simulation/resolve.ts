@@ -55,7 +55,7 @@ export function resolveText(ses: Session, def: Definition, v: Value) {
         ? `${nameOf(S, who.id)}のためにも、${goal}。まだ誰も、やり遂げたことのない仕事だ。`
         : `まだ誰も、やり遂げたことのない仕事だ。それでも、${goal}と決めた。`;
     case "office":
-      return `まだ、終わったとは思っていない。${x}の座に、もう一度戻ってみせる。`;
+      return `まだ、終わったとは思っていない。${goal}。そのためなら、もう一度はじめからでもかまわない。`;
     case "seat":
       if (!one(S, "heldBy", v.about))
         return `空いたままの座を、ただ眺めているつもりはない。${goal}。そのために動く時だ。`;

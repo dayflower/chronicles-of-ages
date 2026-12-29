@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { asPerson } from "../src/core/state.ts";
-import { goalText, nameOf } from "../src/language/describe.ts";
+import { goalText } from "../src/language/describe.ts";
 import { resolveText } from "../src/simulation/resolve.ts";
 import { start } from "../src/simulation/session.ts";
 import type { Definition } from "../src/types.ts";
@@ -26,8 +26,7 @@ test("the hero sets out in words of their own for each kind of wish, naming the 
       text = resolveText(s, d, v);
     assert.match(text, /。$/);
     assert.doesNotMatch(text, /undefined|null|手立て/);
-    // A lost office is regained, though the goal elsewhere speaks of keeping it.
-    assert.ok(text.includes(v.kind === "office" ? nameOf(s.S, v.about) : goal));
+    assert.ok(text.includes(goal));
     const pattern = text.replaceAll(goal, "◇");
     for (const [kind, known] of patterns)
       if (kind !== v.kind) assert.ok(!known.has(pattern), pattern);

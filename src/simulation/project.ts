@@ -313,12 +313,7 @@ function fieldModel(
         public: Boolean(prop(S, i, "public")),
       })),
     wishes: wants.map((v) => ({
-      text: goalText(
-        S,
-        def,
-        v,
-        v.kind === "relic" || v.kind === "office" ? hero : null,
-      ),
+      text: goalText(S, def, v, v.kind === "relic" ? hero : null),
       why: say(
         [valueReason(S, def, v, hero), ...rememberedText(def, v)]
           .filter(Boolean)
