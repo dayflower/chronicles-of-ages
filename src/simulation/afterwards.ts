@@ -4,6 +4,7 @@ import { evaluate } from "../core/expr.ts";
 import {
   alive,
   asFacility,
+  asInfo,
   asPerson,
   ent,
   feels,
@@ -19,8 +20,23 @@ import {
   to,
 } from "../core/state.ts";
 import { NEEDS } from "../data/semantics.ts";
-import { infoTopic, nameOf, tieWord } from "../language/describe.ts";
-import type { Definition, Session, State, Value } from "../types.ts";
+import {
+  infoTopic,
+  nameOf,
+  phrase,
+  reasonText,
+  tieWord,
+  withRole,
+} from "../language/describe.ts";
+import type {
+  Change,
+  ChangeKind,
+  Definition,
+  MeansType,
+  Session,
+  State,
+  Value,
+} from "../types.ts";
 import { neverRan } from "./actions.ts";
 
 // What people of a role do when nothing else about them stands out.
@@ -185,4 +201,179 @@ export function illness(ses: Session, def: Definition, p: string) {
   return one(S, "staffs", p) && isFree(S, p)
     ? "体の不調を抱えていたが、休もうとはしなかった"
     : "体の不調は最後まで残った";
+}
+
+// Somebody free who holds p dear and whose own line does not speak of p already.
+function devoted(ses: Session, def: Definition, p: string) {
+  const S = ses.S;
+  return ofKind(S, "person").find(
+    (q) =>
+      q !== p &&
+      q !== def.hero &&
+      ses.seen.includes(q) &&
+      isFree(S, q) &&
+      !one(S, "accompanies", q) &&
+      asPerson(S, q).values.some(
+        (v) => ["loved", "free"].includes(v.kind) && v.about === p,
+      ) &&
+      !afterwards(ses, def, q, false).includes(nameOf(S, p)),
+  );
+}
+const called = (S: State, q: string, p: string) => {
+  const word = tieWord(S, q, p);
+  return `${word ? `${word}の` : ""}${nameOf(S, q)}`;
+};
+
+// How somebody died, as far as the hero knows, and who was left behind.
+export function death(ses: Session, def: Definition, p: string) {
+  const S = ses.S,
+    hero = nameOf(S, def.hero),
+    name = withRole(S, p),
+    deed = ses.history.findLast((h) =>
+      h.diff.some((d) => d.key === `${p}.alive` && !d.after),
+    ),
+    own = deed?.actor === def.hero,
+    lines: string[] = [];
+  if (own) lines.push(`${name}は、${hero}の手にかかって命を落とした`);
+  else if (deed?.kind === "slay" && (deed.seen || deed.public))
+    lines.push(`${name}は、${nameOf(S, deed.actor)}に命を奪われた`);
+  else lines.push(`${name}は、この出来事の中で命を落とした`);
+  const mourner = devoted(ses, def, p);
+  if (mourner) lines.push(`${called(S, mourner, p)}は、その墓に通い続けた`);
+  if (tieWord(S, def.hero, p) || feels(S, def.hero, p) >= 45)
+    lines.push(
+      own
+        ? `自らの手で失わせたものの重さを、${hero}は生涯忘れなかった`
+        : `${hero}はその名を忘れなかった`,
+    );
+  return lines;
+}
+// The life of somebody still locked up at the end.
+export function captivity(ses: Session, def: Definition, p: string) {
+  const S = ses.S,
+    cell = nameOf(S, one(S, "confinedIn", p)),
+    waiting = devoted(ses, def, p);
+  if (waiting)
+    return [
+      `${cell}に捕らわれたまま、${called(S, waiting, p)}の迎えを待ち続けた`,
+    ];
+  // Only for the captivity the story began with, and only if the hero found out why.
+  const past = ses.history.some((h) => h.kind === "confine" && h.target === p)
+      ? undefined
+      : def.past.findLast((h) => h.kind === "confine" && h.target === p),
+    told =
+      past &&
+      ofKind(S, "info").some(
+        (i) =>
+          asInfo(S, i).fact === "motive" &&
+          asInfo(S, i).change === past.id &&
+          (prop(S, i, "discovered") || prop(S, i, "public")),
+      );
+  return [
+    `${cell}に捕らわれたままその後を過ごした`,
+    ...(told
+      ? [
+          // Whoever acted to hide a deed is only called "oneself" in the reason.
+          past.reason.type === "concealment"
+            ? `${nameOf(S, past.actor)}が捕らえたのは、${reasonText(S, def, past)}`
+            : `捕らわれたのは、${reasonText(S, def, past)}`,
+        ]
+      : []),
+  ];
+}
+
+// The deed of the hero that moved somebody's feelings the most in one direction.
+function turning(ses: Session, def: Definition, p: string, sign: 1 | -1) {
+  const key = `feels:${p}>${def.hero}`;
+  return ses.history
+    .filter((h) => h.actor === def.hero)
+    .map((h) => ({
+      h,
+      by: h.diff
+        .filter((d) => d.key === key)
+        .reduce((a, d) => a + Number(d.after ?? 0) - Number(d.before ?? 0), 0),
+    }))
+    .filter((x) => x.by * sign >= 5)
+    .sort(
+      (a, b) =>
+        // Nothing weighs more than a death.
+        Number(b.h.kind === "slay") - Number(a.h.kind === "slay") ||
+        Math.abs(b.by) - Math.abs(a.by),
+    )[0]?.h;
+}
+const moved = (h: Change, item: string, p: string, gained: boolean) =>
+  h.diff.some(
+    (d) => d.key === `ownedBy:${item}>${p}` && Boolean(d.after) === gained,
+  );
+// Deeds that read well as something held against the hero.
+const HELD_AGAINST: ChangeKind[] = [
+  "slay",
+  "publish",
+  "appoint",
+  "depose",
+  "usurp",
+  "unseal",
+  "seal",
+  "break",
+  "mend",
+  "install",
+  "divert",
+  "cut",
+  "confine",
+  "recall",
+];
+// Without the pressure behind it, a useful deed would hardly be worth a grudge.
+const PRESSED: Partial<Record<MeansType, string>> = {
+  force: "力ずくで",
+  leverage: "秘密を盾に",
+};
+function resentment(ses: Session, def: Definition, p: string) {
+  const S = ses.S,
+    hero = nameOf(S, def.hero),
+    h = turning(ses, def, p, -1),
+    x = h?.target;
+  if (h && x) {
+    if (moved(h, x, p, false) && one(S, "ownedBy", x) !== p)
+      return h.means === "leverage"
+        ? `秘密を突きつけられて${nameOf(S, x)}を手放したことを、いつまでも根に持っていた`
+        : h.means === "force"
+          ? `${hero}に${nameOf(S, x)}を奪われた日のことを、決して許さなかった`
+          : `${nameOf(S, x)}を手放したことで、${hero}を恨み続けた`;
+    if (HELD_AGAINST.includes(h.kind))
+      return `${hero}が${h.kind === "slay" ? "" : (PRESSED[h.means] ?? "")}${phrase(S, def, { ...h, target: x }, "past")}ことを、決して許さなかった`;
+    return `${hero}の仕打ちを、決して許さなかった`;
+  }
+  const blame = asPerson(S, p).suspects;
+  if (
+    blame?.who === def.hero &&
+    !has(S, "knows", p, blame.info) &&
+    !prop(S, blame.info, "public") &&
+    !prop(S, blame.info, "vowed")
+  )
+    return `${hero}への疑いを、最後まで解かなかった`;
+  return feels(def.initial, p, def.hero) <= -40
+    ? `${hero}とは、最後まで打ち解けなかった`
+    : `${hero}の名を聞くと、今も顔を背ける`;
+}
+function fondness(ses: Session, def: Definition, p: string) {
+  const S = ses.S,
+    hero = nameOf(S, def.hero),
+    h = turning(ses, def, p, 1),
+    x = h?.target;
+  if (one(S, "confinedIn", p))
+    return `${hero}が迎えに来る日を、最後まで信じていた`;
+  if (h?.kind === "give" && x && one(S, "ownedBy", x) === p)
+    return `${hero}から受け取った${nameOf(S, x)}を、大切にし続けた`;
+  const word = tieWord(S, def.hero, p);
+  if (word && word !== "かつての恋人" && !one(S, "accompanies", p))
+    return placeOf(S, p) === placeOf(S, def.hero)
+      ? `${word}の${hero}と過ごした日々を、何よりも大切にしていた`
+      : `${word}の${hero}が顔を見せる日を、いつも心待ちにしていた`;
+  return `${hero}の話をするときは、いつも笑っていたという`;
+}
+// What somebody thought of the hero in the end; null if they had no strong feelings.
+export function regard(ses: Session, def: Definition, p: string) {
+  const v = feels(ses.S, p, def.hero);
+  if (v >= 50) return fondness(ses, def, p);
+  return v <= -40 ? resentment(ses, def, p) : null;
 }

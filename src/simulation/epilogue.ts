@@ -43,7 +43,7 @@ import type {
   State,
 } from "../types.ts";
 import { neverRan } from "./actions.ts";
-import { afterwards, illness } from "./afterwards.ts";
+import { afterwards, captivity, death, illness, regard } from "./afterwards.ts";
 
 export function epilogue(ses: Session, def: Definition) {
   const S = ses.S,
@@ -67,7 +67,7 @@ export function epilogue(ses: Session, def: Definition) {
       if (!who.alive)
         return {
           ...who,
-          text: `${name}は、この出来事の中で命を落とした。${n(hero)}はその名を忘れなかった。`,
+          text: death(ses, def, p).map(sentence).join(""),
         };
       if (isLost(S, p))
         return {
@@ -92,11 +92,10 @@ export function epilogue(ses: Session, def: Definition) {
             ? [`${waits}のもとに、${n(p)}の便りが届くことはなかった`]
             : []),
         );
-      else if (one(S, "confinedIn", p))
-        lines.push(
-          `${name}は、${n(one(S, "confinedIn", p))}に捕らわれたままその後を過ごした`,
-        );
-      else if (one(S, "accompanies", p))
+      else if (one(S, "confinedIn", p)) {
+        const [first, ...rest] = captivity(ses, def, p);
+        lines.push(`${name}は、${first}`, ...rest);
+      } else if (one(S, "accompanies", p))
         lines.push(`${name}は、その後も${n(hero)}の旅に付き合った`);
       else if (!post && met && word && placeOf(S, p) !== asPerson(S, p).home)
         lines.push(
@@ -152,10 +151,8 @@ export function epilogue(ses: Session, def: Definition) {
         lines.push(
           `${n(denied.reasons[0].who)}の仇を討つ機会は、二度と訪れなかった`,
         );
-      if (feels(S, p, hero) >= 50)
-        lines.push(`${n(hero)}の話をするときは、いつも笑っていたという`);
-      else if (feels(S, p, hero) <= -40)
-        lines.push(`${n(hero)}の名を聞くと、今も顔を背ける`);
+      const feeling = regard(ses, def, p);
+      if (feeling) lines.push(feeling);
       return { ...who, text: lines.map(sentence).join("") };
     });
   const places = ofKind(S, "place")

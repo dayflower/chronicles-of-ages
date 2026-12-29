@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { evaluate } from "../src/core/expr.ts";
 import {
   applyOp,
+  asInfo,
   asPerson,
   feels,
   isFree,
@@ -118,4 +119,112 @@ test("whoever the hero set free remembers it, unless they resent the hero", () =
     });
   assert.match(as(20), /捕らわれていた日々/);
   assert.doesNotMatch(as(-20), /捕らわれていた日々/);
+});
+
+// One change made by the hero or somebody else, as the session would record it.
+const change = (part: Partial<Change>) =>
+  ({
+    id: "test",
+    means: "force",
+    ops: [],
+    diff: [],
+    causedBy: [],
+    enabledBy: [],
+    motiveIds: [],
+    seen: true,
+    ...part,
+  }) as unknown as Change;
+const sway = (s: Session, d: Definition, p: string, to: number) =>
+  applyOp(
+    s.S,
+    { op: "feel", from: p, to: d.hero, delta: to - feels(s.S, p, d.hero) },
+    [],
+  );
+
+test("a death is told with whose hand it was, unless the hero cannot know", () => {
+  const d = SAMPLE[0],
+    [p, q] = folk(d),
+    hero = nameOf(d.initial, d.hero);
+  const as = (actor: string, seen: boolean) =>
+    tell(d, p, [q], (s) => {
+      s.S.ents[p].props.alive = false;
+      s.history.push(
+        change({
+          kind: "slay",
+          actor,
+          target: p,
+          seen,
+          diff: [{ key: `${p}.alive`, before: true, after: false }],
+        }),
+      );
+    });
+  assert.ok(as(d.hero, true).includes(`${hero}の手にかかって`));
+  assert.ok(as(q, true).includes(`${nameOf(d.initial, q)}に命を奪われた`));
+  assert.ok(!as(q, false).includes(nameOf(d.initial, q)));
+});
+
+test("a grudge names the item taken, but a death weighs more", () => {
+  let checked = 0;
+  for (const d of SAMPLE)
+    for (const p of folk(d)) {
+      const S = d.initial,
+        item = ofKind(S, "item").find((i) => one(S, "ownedBy", i) === p),
+        dead = folk(d).find((q) => q !== p);
+      if (!item || !dead) continue;
+      const key = `feels:${p}>${d.hero}`;
+      const as = (killed: boolean) =>
+        tell(d, p, [], (s) => {
+          sway(s, d, p, -60);
+          applyOp(
+            s.S,
+            { op: "unlink", type: "ownedBy", from: item, to: p },
+            [],
+          );
+          s.history.push(
+            change({
+              kind: "receive",
+              actor: d.hero,
+              target: item,
+              diff: [
+                { key: `ownedBy:${item}>${p}`, before: true, after: null },
+                { key, before: 0, after: -40 },
+              ],
+            }),
+          );
+          if (killed)
+            s.history.push(
+              change({
+                kind: "slay",
+                actor: d.hero,
+                target: dead,
+                diff: [{ key, before: -40, after: -60 }],
+              }),
+            );
+        });
+      assert.ok(as(false).includes(`${nameOf(S, item)}を奪われた`));
+      assert.ok(as(true).includes(`${nameOf(S, dead)}の命を奪った`));
+      checked++;
+    }
+  assert.ok(checked >= 5, String(checked));
+});
+
+test("why somebody was locked up is told only once the hero knows it", () => {
+  let checked = 0;
+  for (const d of SAMPLE)
+    for (const h of d.past) {
+      const S = d.initial,
+        p = h.target,
+        info = ofKind(S, "info").find(
+          (i) => asInfo(S, i).fact === "motive" && asInfo(S, i).change === h.id,
+        );
+      if (h.kind !== "confine" || !info || !one(S, "confinedIn", p)) continue;
+      const as = (discovered: boolean) =>
+        tell(d, p, [], (s) => {
+          Object.assign(s.S.ents[info].props, { discovered, public: false });
+        });
+      assert.match(as(true), /捕ら(われた|えた)のは、/);
+      assert.doesNotMatch(as(false), /捕ら(われた|えた)のは、/);
+      checked++;
+    }
+  assert.ok(checked >= 2, String(checked));
 });
