@@ -15,8 +15,12 @@ import {
   utility,
 } from "../core/expr.ts";
 import {
+  demand,
+  demandsOf,
   dilemmas,
   outrage,
+  pledges,
+  RESENTMENT,
   releaseOf,
   threatsTo,
   unsettled,
@@ -53,7 +57,12 @@ import {
   to,
 } from "../core/state.ts";
 import { SCHEMA_VERSION } from "../core/version.ts";
-import { endingCandidates, endingFrom, unmet } from "../generation/endings.ts";
+import {
+  endingCandidates,
+  endingFrom,
+  unmet,
+  verdict,
+} from "../generation/endings.ts";
 import type {
   Action,
   BattleGoal,
@@ -79,7 +88,6 @@ import type {
   ReactionState,
   Reduction,
   Session,
-  SessionEnding,
   Special,
   State,
   Value,
@@ -362,11 +370,11 @@ function commitChange(
   const folk = ofKind(S, "person").filter((p) => alive(S, p));
   const before = Object.fromEntries(folk.map((p) => [p, utility(S, p)]));
   // Whichever way a deed comes out, those it wronged hear of it.
-  const angered = spec.ops.flatMap((o) =>
-    o.op === "reveal" && o.public
-      ? (outrage(S, def, o.id, spec.kind === "atone") ?? [])
-      : [],
-  );
+  const confessed = spec.kind === "atone",
+    exposed = spec.ops.flatMap((o) =>
+      o.op === "reveal" && o.public && !prop(S, o.id, "public") ? [o.id] : [],
+    ),
+    angered = exposed.flatMap((i) => outrage(S, def, i, confessed) ?? []);
   const r = transact(S, def, spec.ops);
   if (!r.ok) return { ok: false, reason: r.reason };
   const actor = spec.actor,
@@ -411,6 +419,26 @@ function commitChange(
       );
   for (const { victim, by, fall } of angered)
     applyOp(S, { op: "feel", from: victim, to: by, delta: -fall }, feelLog);
+  if (!confessed)
+    for (const i of exposed) {
+      const x = demand(S, def, i);
+      if (x) asPerson(S, x.victim).values.push(x.wish);
+    }
+  // Whoever has made their peace with a culprit no longer asks for punishment.
+  for (const p of folk)
+    for (const { v, by, info } of demandsOf(S, p)) {
+      if (feels(S, p, by) < RESENTMENT.rest) continue;
+      const e = asPerson(S, p);
+      e.values = e.values.filter((x) => x !== v);
+      // That takes the point out of what the hero promised, too.
+      if (prop(S, info, "pledged") && !prop(S, info, "redressed"))
+        for (const key of ["pledged", "declined"] as const)
+          applyOp(
+            S,
+            { op: "set", id: info, key, value: key === "declined" },
+            feelLog,
+          );
+    }
   settle(S, def, feelLog);
   const c: Change = {
     id: `ch${++ses.counters.change}`,
@@ -599,6 +627,7 @@ function remember(
               "staff",
               "fetch",
               "assure",
+              "redress",
               "shelter",
               "vow",
             ].includes(action.kind ?? "")
@@ -797,6 +826,28 @@ export function refreshEndings(
   const news: EndingNews[] = [];
   if (causeId) {
     adoptValues(ses, def);
+    const born = (e: EndingDraft) => {
+      const id = `en-n${++ses.counters.ending}`;
+      ses.endings.push({
+        ...e,
+        id,
+        discovered: true,
+        satisfied: false,
+        lost: null,
+        confirmed: false,
+        bornFrom: causeId,
+        plans: undefined,
+      });
+      news.push({ id, how: "born" });
+    };
+    // A promise is always worth an ending, however many there are.
+    for (const x of pledges(S))
+      if (
+        !ses.endings.some(
+          (y) => y.type === "verdict" && y.goals[0].reasons[0].info === x.info,
+        )
+      )
+        born(verdict(S, x));
     const found: EndingDraft[] = [];
     for (const p of ofKind(S, "person"))
       if (
@@ -811,7 +862,7 @@ export function refreshEndings(
           .filter(
             (x) =>
               x.importance >= 40 &&
-              !["grudge", "secret", "claim"].includes(x.kind),
+              !["grudge", "secret", "claim", "justice"].includes(x.kind),
           )
           .sort((a, b) => b.importance - a.importance)[0];
         if (v) found.push(endingFrom(S, [{ p, v }], "shared", { cause: null }));
@@ -870,18 +921,7 @@ export function refreshEndings(
         (!settles(e) && Math.min(...way.plans.map((x) => x.length)) < 2)
       )
         continue; // a wish granted by one act is not an ending
-      const x: SessionEnding = {
-        ...e,
-        id: `en-n${++ses.counters.ending}`,
-        discovered: true,
-        satisfied: false,
-        lost: null,
-        confirmed: false,
-        bornFrom: causeId,
-        plans: undefined,
-      };
-      ses.endings.push(x);
-      news.push({ id: x.id, how: "born" });
+      born(e);
     }
   }
   for (const e of ses.endings) {

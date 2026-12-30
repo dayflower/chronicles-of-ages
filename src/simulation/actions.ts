@@ -3,14 +3,20 @@
 import { and, conjuncts, eq, evaluate, explain } from "../core/expr.ts";
 import {
   confides,
+  demandsOf,
   dilemmas,
   motiveOf,
   outrage,
+  type Pledge,
+  penalties,
+  pledges,
+  RESENTMENT,
   threatsTo,
   unsettled,
   wrongOf,
 } from "../core/guilt.ts";
 import { gain, hypothetical, seeksOffice } from "../core/physics.ts";
+import { impossible } from "../core/regress.ts";
 import { canonical, derive } from "../core/rng.ts";
 import {
   activePhenomenon,
@@ -50,6 +56,7 @@ import {
   calm,
   capHolders,
   foodFor,
+  lockUp,
   readyToReturn,
   stepsToward,
   waitingFor,
@@ -57,12 +64,14 @@ import {
 import {
   absenceText,
   destination,
+  endingText,
   eventNoun,
   infoTopic,
   nameOf,
   phrase,
   plightText,
   sentence,
+  tieWord,
 } from "../language/describe.ts";
 import type {
   Action,
@@ -1216,7 +1225,7 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
       ? e.suspects
       : null;
   if (wronged) talk.push(...clearSuspicion(ctx, q, wronged));
-  if (free) talk.push(...confront(ctx, q));
+  if (free) talk.push(...demands(ctx, q), ...confront(ctx, q));
   talk.push(...hush(ctx, q));
   for (const i of ofKind(S, "info"))
     if (
@@ -1318,7 +1327,7 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
     const shared = e.values.some(
       (v) =>
         !evaluate(S, v.desired) &&
-        !["seat", "prize"].includes(v.kind) && // only one of them can have it
+        !["seat", "prize", "justice"].includes(v.kind) && // not a wish to share
         asPerson(S, hero).values.some((w) => w.about === v.about),
     );
     const ready = like >= 40 || (shared && like >= 0);
@@ -1614,18 +1623,15 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
       (h.victim === hero ||
         ses.endings.some((x) => x.discovered && x.cause === h.id)),
   );
-  if (free && !mate && (guilt || like <= -40))
-    hard.push({
-      kind: "slay",
-      target: q,
-      delta: { kind: "slay", target: q },
-      ops: [{ op: "set", id: q, key: "alive", value: false }],
-      means: { type: "force", with: q },
-      battle: q,
-      label: `${name}を討つ`,
-      effects: [],
-      notes: ["取り返しはつかない"],
-    });
+  const promise = pledges(S).find((x) => x.by === q && !x.done);
+  if (promise) hard.push(...punishments(ctx, ses, promise));
+  if (
+    free &&
+    !mate &&
+    (guilt || like <= -40) &&
+    !hard.some((a) => a.kind === "slay")
+  )
+    hard.push(...slaying(ctx, ses, q));
   if (hard.length)
     add(
       q,
@@ -1633,10 +1639,115 @@ function personEvents(ctx: Context, ses: Session, q: string, add: Add) {
       `${name}との対立`,
       guilt
         ? `${eventNoun(S, guilt)}に関わった${name}が、目の前にいる。`
-        : `${name}はこちらに敵意を向けている。`,
+        : promise
+          ? `${n(promise.victim)}と約束した裁きを受けるべき${name}が、目の前にいる。`
+          : `${name}はこちらに敵意を向けている。`,
       hard,
       20,
     );
+}
+function slaying(
+  { S, def, seen }: Context,
+  ses: Session,
+  q: string,
+): ActionDraft[] {
+  const ops: Op[] = [{ op: "set", id: q, key: "alive", value: false }],
+    outlook = forecast(S, def, ops, seen);
+  // Endings that only this person could have brought about.
+  const lost =
+    hypothetical(S, def, ops, () =>
+      ses.endings
+        .filter(
+          (e) =>
+            e.discovered &&
+            !e.lost &&
+            e.type !== "own" &&
+            impossible(S, e.condition),
+        )
+        .map((e) => `「${endingText(S, def, e)}」ことは、二度とできない`),
+    ) ?? [];
+  return [
+    {
+      kind: "slay",
+      target: q,
+      delta: { kind: "slay", target: q },
+      ops,
+      means: { type: "force", with: q },
+      battle: q,
+      label: `${nameOf(S, q)}を討つ`,
+      effects: outlook?.effects ?? [],
+      notes: [
+        "取り返しはつかない",
+        ...(outlook?.warnings ?? []),
+        ...lost.slice(0, 2),
+      ],
+    },
+  ];
+}
+// What the hero promised somebody to do to this person.
+function punishments(
+  ctx: Context,
+  ses: Session,
+  { by: q, info }: Pledge,
+): ActionDraft[] {
+  const { S, def, seen } = ctx,
+    { hero } = def,
+    name = nameOf(S, q);
+  if (!isFree(S, q)) return [];
+  const ways = penalties(S, Boolean(wrongOf(S, def, info)?.deadly)),
+    bars = ways.includes("confine") ? lockUp(S, q) : null,
+    out: ActionDraft[] = [];
+  if (bars) {
+    const outlook = forecast(S, def, bars, seen),
+      cell = nameOf(
+        S,
+        ofKind(S, "facility").find((f) =>
+          bars.some((o) => "to" in o && o.to === f),
+        ),
+      );
+    const capture = (
+      means: Means,
+      label: string,
+      grudge: number,
+      battle?: string,
+    ): ActionDraft => ({
+      kind: "confine",
+      target: q,
+      delta: { kind: "confine", target: q },
+      ops: [...bars, { op: "feel", from: q, to: hero, delta: grudge }],
+      means,
+      label,
+      ...(battle ? { battle } : {}),
+      effects: outlook?.effects ?? [],
+      notes: [`${name}に恨まれる`, ...(outlook?.warnings ?? [])],
+    });
+    const seat = authorityOver(S, heroSide(S, def), q, q);
+    if (outlook) {
+      if (seat)
+        out.push(
+          capture(
+            { type: "authority", with: q, via: seat },
+            `${nameOf(S, seat)}の権限で、${name}を${cell}に捕らえる`,
+            -30,
+          ),
+        );
+      out.push(
+        capture(
+          { type: "force", with: q },
+          `${name}と戦い、${cell}に捕らえる`,
+          -45,
+          q,
+        ),
+      );
+    }
+  }
+  if (ways.includes("slay")) out.push(...slaying(ctx, ses, q));
+  return has(S, "accompanies", q, hero)
+    ? out.map((a) => ({
+        ...a,
+        disabled: `${name}は今、旅を共にしている。まず別れなければならない`,
+      }))
+    : out;
 }
 function absentText(S: State, def: Definition, m: string) {
   const { absence, props, home } = asPerson(S, m),
@@ -2001,6 +2112,103 @@ function confront(ctx: Context, q: string): ActionDraft[] {
       ];
       return out;
     });
+}
+// Somebody wronged wants to see a deed punished. The hero can take that upon themselves or not.
+function demands({ S, def }: Context, q: string): ActionDraft[] {
+  const { hero } = def,
+    name = nameOf(S, q),
+    like = feels(S, q, hero);
+  const reports = pledges(S)
+    .filter((x) => x.victim === q && x.done)
+    .map(({ info }): ActionDraft => {
+      const d = { kind: "redress" as const, target: info, person: q };
+      return {
+        ...d,
+        delta: d,
+        ops: [
+          { op: "set", id: info, key: "redressed", value: true },
+          { op: "feel", from: q, to: hero, delta: 30 },
+        ],
+        means: { type: "direct" },
+        label: phrase(S, def, d),
+        effects: [`${name}の信頼が増す`],
+        notes: [],
+      };
+    });
+  if (like <= -30) return reports; // they do not speak of it to the hero
+  const open = demandsOf(S, q).flatMap(({ info, by }): ActionDraft[] => {
+    const culprit = nameOf(S, by),
+      base = (kind: "pledge" | "dissuade" | "withdraw") => ({
+        kind,
+        target: info,
+        person: q,
+        delta: { kind, target: info, person: q },
+        label: phrase(S, def, { kind, target: info, person: q }),
+      });
+    const feel = (from: string, to: string, delta: number): Op => ({
+      op: "feel",
+      from,
+      to,
+      delta,
+    });
+    if (prop(S, info, "pledged"))
+      return [
+        {
+          ...base("withdraw"),
+          ops: [
+            { op: "set", id: info, key: "pledged", value: false },
+            { op: "set", id: info, key: "declined", value: true },
+            feel(q, hero, -40),
+          ],
+          means: { type: "direct" },
+          effects: [],
+          notes: [`${name}の信頼を大きく失う`, "同じ約束は、二度とできない"],
+        },
+      ];
+    const ways = penalties(S, Boolean(wrongOf(S, def, info)?.deadly)),
+      close = tieWord(S, by, hero),
+      trust = like >= 45,
+      debate = heroCap(S, def, "debate");
+    return [
+      ...(prop(S, info, "declined") || !ways.length
+        ? []
+        : [
+            {
+              ...base("pledge"),
+              ops: [
+                { op: "set", id: info, key: "pledged", value: true },
+                feel(q, hero, 15),
+              ],
+              means: { type: "direct" },
+              effects: [`${name}の信頼が増す`],
+              notes: [
+                `${culprit}を${ways.map((w) => (w === "confine" ? "牢に捕らえる" : "討つ")).join("か、")}ことになる`,
+                ...(feels(S, hero, by) >= 45
+                  ? [
+                      close
+                        ? `${culprit}は、あなたの${close}だ`
+                        : `${culprit}は、あなたにとって大切な相手だ`,
+                    ]
+                  : []),
+              ],
+            } satisfies ActionDraft,
+          ]),
+      {
+        ...base("dissuade"),
+        ops: [feel(q, by, RESENTMENT.rest - feels(S, q, by))],
+        means:
+          trust || !debate
+            ? { type: "consent", with: q }
+            : { type: "debate", with: q, via: "art:debate" },
+        effects: [`${name}は、裁きを望まなくなる`],
+        notes: [],
+        ...(trust || debate
+          ? {}
+          : { disabled: `${name}はまだ、あなたの言葉に耳を貸さない` }),
+      },
+    ];
+  });
+  return [...reports, ...open];
 }
 // Asking somebody who knows to keep it to themselves, as the hero has promised to.
 function hush({ S, def }: Context, q: string): ActionDraft[] {

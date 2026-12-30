@@ -346,6 +346,54 @@ function settleGuilt(S: State, info: string, key: "vowed" | "atoned") {
       ];
 }
 
+// Putting somebody behind bars, or null where nothing can hold them.
+export function lockUp(S: State, p: string): Op[] | null {
+  const cell = ofKind(S, "facility").find(
+    (f) => asFacility(S, f).cell && !prop(S, f, "broken"),
+  );
+  return cell
+    ? [
+        setOp(cell, "sealed", true),
+        ...(one(S, "staffs", p)
+          ? [{ op: "unlink", type: "staffs", from: p, to: "*" } as const]
+          : []),
+        { op: "move", type: "at", from: p, to: siteOfPlace(S, cell) },
+        { op: "link", type: "confinedIn", from: p, to: cell },
+      ]
+    : null;
+}
+// Taking a punishment upon oneself, and bringing word that it is done.
+function answerFor(
+  S: State,
+  info: string,
+  key: "pledged" | "redressed",
+): Writer[] {
+  if (prop(S, info, "declined")) return [];
+  for (const p of ofKind(S, "person")) {
+    const wish = asPerson(S, p).values.find(
+      (v) => v.kind === "justice" && v.reasons[0].info === info,
+    );
+    if (!wish || !alive(S, p)) continue;
+    return [
+      delta(
+        S,
+        key === "pledged" ? "pledge" : "redress",
+        null,
+        info,
+        [setOp(info, key, true)],
+        [
+          ...safe(S, p),
+          ...(key === "redressed"
+            ? [eq(info, "pledged", true), wish.desired]
+            : []),
+        ],
+        { person: p, site: placeOf(S, p) },
+      ),
+    ];
+  }
+  return [];
+}
+
 // Keeping a promise of silence takes more than the promise: whoever knows has to agree, and traces have to go.
 function keepSecret(S: State, info: string): Writer[] {
   if (prop(S, info, "public")) return [];
@@ -455,6 +503,8 @@ export function writers(S: State, e: Expr): Writer[] {
     if ((key === "vowed" || key === "atoned") && want)
       return settleGuilt(S, id, key);
     if (key === "kept" && want) return keepSecret(S, id);
+    if ((key === "pledged" || key === "redressed") && want)
+      return answerFor(S, id, key);
     if (key === "public" && want && prop(S, id, "vowed")) return [];
     if (key === "public" && want)
       return [
@@ -678,16 +728,8 @@ export function writers(S: State, e: Expr): Writer[] {
       ),
     ];
   if (type === "confinedIn") {
-    const cell = ofKind(S, "facility").find((f) => asFacility(S, f).cell);
-    return cell
-      ? [
-          delta(S, "confine", "confine", x, [
-            setOp(cell, "sealed", true),
-            { op: "move", type: "at", from: x, to: siteOfPlace(S, cell) },
-            { op: "link", type, from: x, to: cell },
-          ]),
-        ]
-      : [];
+    const ops = lockUp(S, x);
+    return ops ? [delta(S, "confine", "confine", x, ops)] : [];
   }
   return [];
 }

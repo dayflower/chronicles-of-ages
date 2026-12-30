@@ -3,7 +3,14 @@
 import { cardOf, playable, preview, reduceBattle } from "../combat/battle.ts";
 import { upgraded } from "../combat/cards.ts";
 import { conjuncts, evaluate } from "../core/expr.ts";
-import { factBehind, threatsTo, WHISPERS } from "../core/guilt.ts";
+import {
+  factBehind,
+  penalties,
+  pledges,
+  threatsTo,
+  WHISPERS,
+  wrongOf,
+} from "../core/guilt.ts";
 import { impossible } from "../core/regress.ts";
 import {
   alive,
@@ -83,6 +90,7 @@ import { chronicle, disclosure, epilogue, historyText } from "./epilogue.ts";
 import { encounterText, offerText, prepareText } from "./facing.ts";
 import { confided, heardWish } from "./greeting.ts";
 import { wayHints } from "./hints.ts";
+import { promiseScene } from "./promises.ts";
 import { resolveText } from "./resolve.ts";
 import { interceptOptions } from "./session.ts";
 
@@ -256,11 +264,18 @@ function fieldModel(
       ailing: Boolean(prop(S, hero, "ailing")),
     },
     // Two wishes that pull apart are shown side by side.
-    objective: wants[0]
-      ? [wants[0], ...wants.slice(1).filter((v) => v.kind === "shield")]
-          .map((v) => goalText(S, def, v, v.kind === "relic" ? hero : null))
-          .join("／")
-      : null,
+    // So is what the hero has promised to others.
+    objective:
+      [
+        ...wants
+          .filter((v, i) => i === 0 || v.kind === "shield")
+          .map((v) => goalText(S, def, v, v.kind === "relic" ? hero : null)),
+        ...pledges(S).map(({ v, by, victim, done }) =>
+          done
+            ? `${n(victim)}に、${n(by)}が裁きを受けたと知らせる`
+            : goalText(S, def, v, victim),
+        ),
+      ].join("／") || null,
     place: {
       id: here,
       name: n(here),
@@ -912,6 +927,20 @@ function secretLeaves(S: State, def: Definition, info: string) {
       : [{ ok: false, text: "ほかに事情を知る者や痕跡が、残っていない" }]),
   ];
 }
+// What a promise of punishment takes. The victim being alive is left out before this.
+function verdictLeaves(S: State, def: Definition, g: Goal, x: Expr) {
+  const info = g.reasons[0].info as string,
+    told = Boolean(evaluate(S, x)),
+    ways = penalties(S, Boolean(wrongOf(S, def, info)?.deadly)),
+    culprit = nameOf(S, g.about);
+  return [
+    {
+      ok: told || !alive(S, g.about) || Boolean(one(S, "confinedIn", g.about)),
+      text: `${culprit}が${ways.map((w) => (w === "confine" ? "牢に捕らわれている" : "討たれている")).join("か、")}`,
+    },
+    { ok: told, text: `${nameOf(S, g.holder)}に、そのことを知らせている` },
+  ];
+}
 // How close a promised secret is to getting out.
 function dangerText(S: State, info: string) {
   const { vowed, kept, public: told, whispers = 0 } = asInfo(S, info).props;
@@ -966,14 +995,16 @@ function endingViews(
         leaves: leaves.flatMap((x) =>
           e.type === "silence"
             ? secretLeaves(S, def, e.goals[0].reasons[0].info as string)
-            : [
-                {
-                  ok: Boolean(evaluate(S, x)),
-                  text: hidden(x)
-                    ? "まだ見ぬ何かが整っている"
-                    : say(leafText(S, def, x)),
-                },
-              ],
+            : e.type === "verdict"
+              ? verdictLeaves(S, def, e.goals[0], x)
+              : [
+                  {
+                    ok: Boolean(evaluate(S, x)),
+                    text: hidden(x)
+                      ? "まだ見ぬ何かが整っている"
+                      : say(leafText(S, def, x)),
+                  },
+                ],
         ),
         where: nameOf(S, e.finalAction.place),
         ready: e.satisfied && here === e.finalAction.place && !ses.over,
@@ -988,6 +1019,7 @@ const lostText = (S: State, l: Impossibility) =>
     exposed: "すでに知れ渡ってしまった",
     sheltered: `${nameOf(S, l.id)}の居場所は、誰にも明かさないと約束した`,
     vowed: `${nameOf(S, asInfo(S, l.id).by)}に、誰にも明かさないと約束した`,
+    declined: `${nameOf(S, asInfo(S, l.id).by)}を裁く約束は、なくなった`,
   })[l.why];
 function goalReason(S: State, def: Definition, g: Goal) {
   const h = nameOf(S, g.holder),
@@ -1255,7 +1287,10 @@ function pendingView(
           .filter((c) => c !== undefined)
           .filter((c) => c.seen || c.public)
           .map((c) => ({
-            text: say(historyText(ses, def, c), told),
+            text: say(
+              historyText(ses, def, c) + promiseScene(ses, def, c),
+              told,
+            ),
             effects: outcomeLines(ses, def, c).map((t) => say(t, told)),
           })),
         endings: (ses.endingNews ?? []).map((x) => {
@@ -1363,6 +1398,15 @@ function outcomeLines(ses: Session, def: Definition, c: Change) {
     }
     if (key === "vowed" && d.after && !asInfo(S, id).props.kept)
       out.push(othersText(S, id));
+    // Talking them out of it is told as such; a promise can also lose its point on the way.
+    if (
+      key === "declined" &&
+      d.after &&
+      !["withdraw", "dissuade"].includes(c.kind)
+    )
+      out.push(
+        `${nameOf(S, asInfo(S, id).by)}への恨みは解け、裁きの約束は要らなくなった`,
+      );
     if (key === "kept" && d.after)
       out.push(`${infoTopic(S, def, id)}は、もう誰の口からも漏れない`);
     if (key === "discovered" && d.after) out.push(infoText(S, def, id));

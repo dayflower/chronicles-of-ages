@@ -40,6 +40,7 @@ import type {
 } from "../types.ts";
 import { neverRan } from "./actions.ts";
 import { moved, turning } from "./deeds.ts";
+import { sentenceOf, visited, wrongBehind } from "./promises.ts";
 
 // What people of a role do when nothing else about them stands out.
 const TRADES: Record<string, string> = {
@@ -110,6 +111,10 @@ function longing(ses: Session, def: Definition, p: string, v: Value) {
       return prop(S, x, "left")
         ? null
         : `${nameOf(S, v.reasons[0].who)}の仇を忘れることはなかった`;
+    case "justice":
+      return prop(S, v.reasons[0].info as string, "pledged")
+        ? `${n}を裁くという${nameOf(S, def.hero)}の約束が果たされる日を待ち続けた`
+        : `${n}の罪が償われる日を待ち続けた`;
     case "peace":
       return alive(S, x) ? `${n}と和解できないまま過ごした` : null;
     default:
@@ -305,7 +310,16 @@ export function death(ses: Session, def: Definition, p: string) {
 export function captivity(ses: Session, def: Definition, p: string) {
   const S = ses.S,
     cell = nameOf(S, one(S, "confinedIn", p)),
-    waiting = devoted(ses, def, p);
+    waiting = devoted(ses, def, p),
+    guilt = sentenceOf(ses, def, p);
+  if (guilt)
+    return [
+      `${cell}で、${guilt}を償う日々を送った`,
+      ...(waiting ? [`${called(S, waiting, p)}は、その帰りを待ち続けた`] : []),
+      ...(visited(ses, def, p)
+        ? [`${nameOf(S, def.hero)}は時折、その扉の前まで足を運んだ`]
+        : []),
+    ];
   if (waiting)
     return [
       `${cell}に捕らわれたまま、${called(S, waiting, p)}の迎えを待ち続けた`,
@@ -369,6 +383,10 @@ function resentment(ses: Session, def: Definition, p: string) {
         : h.means === "force"
           ? `${hero}に${nameOf(S, x)}を奪われた日のことを、決して許さなかった`
           : `${nameOf(S, x)}を手放したことで、${hero}を恨み続けた`;
+    if (h.kind === "confine" && x === p)
+      return `自分を捕らえた${hero}を、決して許さなかった`;
+    if (h.kind === "withdraw")
+      return `一度は約束した${hero}に背を向けられたことを、決して許さなかった`;
     if (HELD_AGAINST.includes(h.kind))
       return `${hero}が${h.kind === "slay" ? "" : (PRESSED[h.means] ?? "")}${phrase(S, def, { ...h, target: x }, "past")}ことを、決して許さなかった`;
     return `${hero}の仕打ちを、決して許さなかった`;
@@ -390,6 +408,8 @@ function fondness(ses: Session, def: Definition, p: string, before: string[]) {
     hero = nameOf(S, def.hero),
     h = turning(ses, def, p, 1),
     x = h?.target;
+  if (sentenceOf(ses, def, p) && one(S, "confinedIn", p))
+    return `自分を捕らえた${hero}を、それでも恨まなかった`;
   if (one(S, "confinedIn", p))
     return `${hero}が迎えに来る日を、最後まで信じていた`;
   if (
@@ -463,6 +483,15 @@ function joy(S: State, def: Definition, p: string, v: Value) {
       return `${n}とのわだかまりは解け、再び言葉を交わすようになった`;
     case "truth":
       return `${infoTopic(S, def, x)}が明らかになり、長く抱えてきた問いに答えを得た`;
+    case "justice": {
+      const info = v.reasons[0].info as string,
+        w = wrongBehind(S, def, info);
+      if (prop(S, info, "pledged") && !prop(S, info, "redressed"))
+        return `${n}が裁きを受けたことを、ずっと後になって人づてに聞いた`;
+      return w?.theme === "death"
+        ? `${n}が裁きを受けたことを、${w.lost}の墓前に報告した`
+        : `${n}が裁きを受け、ようやく前を向けるようになった`;
+    }
     case "reunion":
       return `${n}の無事を知り、もう胸を痛めることはなかった`;
     default:

@@ -36,7 +36,8 @@ export function bestReaction(S: State, def: Rules, p: string): Reaction | null {
   const here = placeOf(S, p);
   const options = new Map<string, Reaction>();
   for (const v of e.values) {
-    if (evaluate(S, v.desired)) continue;
+    // Punishing somebody is left to the hero.
+    if (v.kind === "justice" || evaluate(S, v.desired)) continue;
     for (const d of stepsToward(S, v.desired)) {
       const key = `${d.kind}|${d.target}|${d.facility ?? d.person ?? ""}|${d.loser ?? ""}`;
       if (options.has(key) || (e.resigned ?? []).includes(key)) continue;

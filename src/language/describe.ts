@@ -101,6 +101,10 @@ const VERB = {
   ask: V("頼む", 5),
   erase: V("消す", 5),
   confess: V("打ち明けさせる", 1),
+  promise: V("約束する", "s"),
+  dissuade: V("思いとどまらせる", 1),
+  withdraw: V("取り下げる", 1),
+  report: V("告げる", 1),
 };
 export const destination = (d: { ops?: Op[] }) => {
   const o = d.ops?.[0];
@@ -183,6 +187,26 @@ export function frameOf(S: State, def: Definition, d: ChangeDescription) {
       return {
         obj: `${n(d.person)}に、自ら${infoTopic(S, def, d.target)}を`,
         verb: VERB.confess,
+      };
+    case "pledge":
+      return {
+        obj: `${n(d.person)}に、${n(asInfo(S, d.target).by)}への裁きを`,
+        verb: VERB.promise,
+      };
+    case "dissuade":
+      return {
+        obj: `${n(d.person)}に、${n(asInfo(S, d.target).by)}への裁きを`,
+        verb: VERB.dissuade,
+      };
+    case "withdraw":
+      return {
+        obj: `${n(d.person)}と交わした、${n(asInfo(S, d.target).by)}を裁く約束を`,
+        verb: VERB.withdraw,
+      };
+    case "redress":
+      return {
+        obj: `${n(d.person)}に、${n(asInfo(S, d.target).by)}が裁きを受けたと`,
+        verb: VERB.report,
       };
     case "slay":
       if (T.kind === "creature")
@@ -399,7 +423,11 @@ export function goalText(
   if (k === "truth")
     return say(`${infoTopic(S, def, a)}を皆に`, V("明かす", 5));
   if (k === "removal") return say(`${n(a)}の座から今の主を`, V("退ける", 1));
-  if (k === "justice") return say(`${n(a)}に罪を`, V("償わせる", 1));
+  if (k === "justice")
+    return say(
+      `${own ? "" : `${n(holder)}との約束を守り、`}${n(a)}に罪を`,
+      V("償わせる", 1),
+    );
   if (k === "rule") return say(`${n(a)}として皆の暮らしを`, V("守る", 5));
   if (k === "silence") return say(`${n(a)}の罪を胸に`, VERB.bury);
   if (k === "amends") return say(`${n(a)}に自ら罪を`, VERB.confess);
@@ -590,6 +618,10 @@ export function valueReason(
       `${eventNoun(S, eventOf(def, r.deed))}を招いたのは、${word ? `${holder}の${word}の${n(r.who)}` : `${holder}が大切に思う${n(r.who)}`}だ`,
     suspicion: () =>
       `${n(r.who)}は、${eventNoun(S, def.past.find((x) => x.id === r.deed) as PastChange)}を${holder}のせいだと思い込んでいる`,
+    justice: () =>
+      r.deed
+        ? `${eventNoun(S, eventOf(def, r.deed))}は、${n(r.who)}の仕業だ`
+        : "",
   };
   return lines[r.type]?.() ?? "";
 }

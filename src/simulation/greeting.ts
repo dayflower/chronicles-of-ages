@@ -25,6 +25,7 @@ import type {
   ValueKind,
 } from "../types.ts";
 import { moved, turning } from "./deeds.ts";
+import { plea as grievanceOf } from "./promises.ts";
 
 // What people are busy with when somebody walks up to them, by the word for their role or by the role.
 const BUSY: Record<string, string> = {
@@ -148,18 +149,20 @@ function plea(S: State, v: Value) {
       return null;
   }
 }
-function wishText(S: State, def: Definition, v: Value) {
+function wishText(S: State, def: Definition, q: string, v: Value) {
   if (v.about === def.hero) {
     if (v.kind === "loved" || v.kind === "relief")
       return "「早く良くなってほしい。その体が心配だ」";
     if (v.kind === "peace")
       return "「仲直りしたい。どう切り出せばいいのか、分からずにいた」";
   }
+  if (v.kind === "justice" && prop(S, v.reasons[0].info as string, "pledged"))
+    return `「${nameOf(S, v.about)}のことは、あなたに任せた。知らせを待っている」`;
   const want =
     v.kind === "home"
       ? `故郷の${nameOf(S, v.about)}へ帰りたい`
       : goalText(S, def, v, null, "want");
-  return `「${want}。${plea(S, v) ?? "それが願いだ"}」`;
+  return `「${want}。${(v.kind === "justice" ? grievanceOf(S, def, q, v.reasons[0].info as string) : plea(S, v)) ?? "それが願いだ"}」`;
 }
 // Whoever is hostile, or blames the hero, says nothing of what they long for.
 const closed = (S: State, def: Definition, q: string) => {
@@ -251,5 +254,5 @@ export function greeting(ses: Session, def: Definition, q: string) {
     if (h) return `${mood}「${eventNoun(S, h)}は、おまえのせいだ」`;
   }
   const wish = confided(S, def, q);
-  return wish ? mood + wishText(S, def, wish) : mood;
+  return wish ? mood + wishText(S, def, q, wish) : mood;
 }

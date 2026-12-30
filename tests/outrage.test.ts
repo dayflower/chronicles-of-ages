@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { eq } from "../src/core/expr.ts";
-import { outrage, wrongOf } from "../src/core/guilt.ts";
+import { outrage } from "../src/core/guilt.ts";
 import {
   alive,
   applyOp,
@@ -19,79 +19,19 @@ import {
 import { situations } from "../src/simulation/actions.ts";
 import { project } from "../src/simulation/project.ts";
 import { bestReaction } from "../src/simulation/reactions.ts";
-import { start } from "../src/simulation/session.ts";
-import type { Definition, Op, Session } from "../src/types.ts";
-import { must, present, world } from "./helpers.ts";
+import type { Session } from "../src/types.ts";
+import { must, present } from "./helpers.ts";
+import {
+  apply,
+  CASES,
+  goTo,
+  informed,
+  offered,
+  pick,
+  publish,
+  ready,
+} from "./wronged.ts";
 
-interface Case {
-  d: Definition;
-  info: string;
-  victim: string;
-  by: string;
-  deadly: boolean;
-}
-const CASES: Case[] = [0, 1, 7, 17].flatMap((seed) => {
-  const d = world(seed),
-    S = d.initial;
-  return ofKind(S, "info").flatMap((info) => {
-    const x = outrage(S, d, info, false),
-      wrong = wrongOf(S, d, info);
-    return x && wrong ? [{ d, info, ...wrong, by: x.by }] : [];
-  });
-});
-const pick = (deadly: boolean) =>
-  present(CASES.find((c) => c.deadly === deadly));
-const apply = (s: Session, ...ops: Op[]) => {
-  for (const op of ops) applyOp(s.S, op, []);
-};
-const goTo = (s: Session, d: Definition, id: string) =>
-  apply(s, {
-    op: "move",
-    type: "at",
-    from: d.hero,
-    to: present(placeOf(s.S, id)),
-  });
-// The hero knows the deed and can prove it.
-function informed({ d, info }: Case) {
-  const s = start(d, 1);
-  s.pending = null;
-  apply(
-    s,
-    // Only this deed can be made public.
-    ...ofKind(s.S, "info")
-      .filter((i) => i !== info)
-      .map((id): Op => ({ op: "set", id, key: "vowed", value: true })),
-    { op: "reveal", id: info, discovered: true, evidence: true },
-  );
-  return s;
-}
-// As above, before somebody who can spread it.
-function ready(c: Case) {
-  const { d, victim, by } = c,
-    s = informed(c);
-  s.seen = [...new Set([...s.seen, by])];
-  const p = present(
-    ofKind(s.S, "person").find((q) => {
-      if ([d.hero, victim, by].includes(q) || !isFree(s.S, q)) return false;
-      goTo(s, d, q);
-      return publishing(s, c, q);
-    }),
-  );
-  s.seen = [...new Set([...s.seen, p])];
-  return { s, p };
-}
-const publishing = (s: Session, c: Case, p: string) =>
-  situations(s, c.d)
-    .filter((e) => e.target === p)
-    .flatMap((e) => e.actions)
-    .find((a) => a.kind === "publish" && a.target === c.info);
-const offered = (s: Session, c: Case, p: string) =>
-  present(publishing(s, c, p));
-function publish(s: Session, c: Case, p: string) {
-  const a = offered(s, c, p),
-    open = must(c.d, s, { type: "open", target: p });
-  return must(c.d, open, { type: "act", action: a.id });
-}
 const clamp = (n: number) => Math.max(-100, n);
 
 test("the wronged turn against the culprit once a deed is public, most of all over a death", () => {

@@ -86,6 +86,9 @@ export interface Props {
   kept?: boolean; // a promised secret that nobody is left to give away; derived, see settle()
   whispers?: number; // how long a promised secret has been in danger
   atoned?: boolean; // a fact that whoever it blames has told of their own accord
+  pledged?: boolean; // the hero promised whoever the deed wronged to see it punished
+  declined?: boolean; // and went back on that promise, which cannot be made again
+  redressed?: boolean; // and brought word that it is done
 }
 export type PropKey = keyof Props;
 type WithProps<K extends PropKey> = Props & Required<Pick<Props, K>>;
@@ -519,6 +522,10 @@ export type ChangeKind =
   | "murmur" // a secret begins to get about
   | "leak" // it comes out after all
   | "atone" // move a culprit to tell it themselves
+  | "pledge" // promise somebody wronged to see the deed punished
+  | "dissuade" // talk them out of wanting that
+  | "withdraw" // go back on that promise
+  | "redress" // bring word that it is kept
   | "finalize";
 // What the language layer needs to know about any change, past, proposed or done.
 export interface ChangeDescription {
@@ -724,7 +731,8 @@ export type EndingType =
   | "shared"
   | "rule"
   | "silence"
-  | "amends";
+  | "amends"
+  | "verdict"; // a promise to see a deed punished
 export interface EndingDraft {
   type: EndingType;
   condition: Expr;
@@ -1077,7 +1085,14 @@ export interface SessionEnding
   title?: string;
 }
 export interface Impossibility {
-  why: "dead" | "gone" | "exposed" | "left" | "sheltered" | "vowed";
+  why:
+    | "dead"
+    | "gone"
+    | "exposed"
+    | "left"
+    | "sheltered"
+    | "vowed"
+    | "declined";
   id: string;
 }
 export interface EndingNews {

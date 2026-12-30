@@ -9,7 +9,7 @@ import {
   not,
   rel,
 } from "../core/expr.ts";
-import { dilemmas, unsettled } from "../core/guilt.ts";
+import { dilemmas, type Pledge, unsettled } from "../core/guilt.ts";
 import { newBudget, solve } from "../core/regress.ts";
 import { canonical } from "../core/rng.ts";
 import { siteOf } from "../core/writers.ts";
@@ -132,6 +132,27 @@ export function settlements(S: State, hero: string): EndingDraft[] {
         ),
       ),
     );
+}
+// Keeping the promise to see a deed punished, wound up where the one it was made to is.
+export function verdict(S: State, { victim, v, info }: Pledge): EndingDraft {
+  const e = endingFrom(
+    S,
+    [
+      {
+        p: victim,
+        v: {
+          ...v,
+          desired: and(eq(victim, "alive", true), eq(info, "redressed", true)),
+        },
+      },
+    ],
+    "verdict",
+    { cause: asInfo(S, info).change ?? null },
+  );
+  return {
+    ...e,
+    finalAction: { ...e.finalAction, place: siteOfPlace(S, victim) },
+  };
 }
 // Candidate endings from the protagonist's view of the past conflicts.
 export function endingCandidates(S: State, def: Definition, hero: string) {

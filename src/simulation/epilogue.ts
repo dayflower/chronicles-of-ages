@@ -51,6 +51,7 @@ import {
   illness,
   regard,
 } from "./afterwards.ts";
+import { promiseBurden, promiseTrace, recordPromise } from "./promises.ts";
 
 export function epilogue(ses: Session, def: Definition) {
   const S = ses.S,
@@ -119,7 +120,7 @@ export function epilogue(ses: Session, def: Definition) {
             affairs(S, hero).some((a) => a.by === p),
           )}`,
         );
-      lines.push(...aftermath(ses, def, p));
+      lines.push(...aftermath(ses, def, p), ...promiseTrace(ses, def, p));
       const got = asPerson(S, p)
         .values.filter(
           (v) =>
@@ -193,7 +194,9 @@ export function epilogue(ses: Session, def: Definition) {
       S,
       hero,
     )
-      .map(({ info, by }) => sentence(burden(S, def, info, by)))
+      .map(({ info, by }) => burden(S, def, info, by))
+      .concat(promiseBurden(ses, def))
+      .map(sentence)
       .join("")}`,
     people,
     places,
@@ -318,7 +321,9 @@ export function historyText(ses: Session, def: Definition, c: Change) {
     known = c.seen || c.public;
   const own = c.actor === def.hero;
   const manners: Partial<Record<MeansType, string>> = {
-      force: c.kind === "slay" ? "戦いの末に、" : "力で押し通し、",
+      force: ["slay", "confine"].includes(c.kind)
+        ? "戦いの末に、"
+        : "力で押し通し、",
       slip: "人目を忍んで、",
       debate: "理を説いて、",
       calm: "怒りを鎮めて、",
@@ -386,6 +391,7 @@ export function historyText(ses: Session, def: Definition, c: Change) {
       { actorKnown: known },
     );
     if (own && how) t = t.replace(`${n(def.hero)}が`, `${n(def.hero)}が${how}`);
+    t = recordPromise(ses, def, c, t);
   }
   const v =
     !own && known && c.motiveIds.length
