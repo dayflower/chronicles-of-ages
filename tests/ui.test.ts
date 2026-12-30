@@ -30,7 +30,7 @@ class Element extends Node {
   on: Record<string, Listener> = {};
   dataset = {};
   style = { setProperty() {} };
-  classList = { add() {}, remove() {} };
+  classList = { add() {}, remove() {}, contains: () => false };
   constructor(tag: string) {
     super();
     this.tag = tag;

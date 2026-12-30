@@ -225,6 +225,33 @@ ul {
     visibility: hidden;
   }
 }
+/* Too far away to be seen at first; it stays, faintly, until the world is ready. */
+.title > .destination {
+  position: absolute;
+  z-index: -1;
+  width: 46vmin;
+  height: 46vmin;
+  margin: -23vmin 0 0 -23vmin;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at var(--lit-x) var(--lit-y),
+    #b39c66,
+    #75653f 32%,
+    #2c2a26 68%,
+    var(--bg)
+  );
+  box-shadow: 0 0 7vmin rgb(179 156 102 / 0.35);
+  opacity: 0.5;
+  pointer-events: none;
+  /* Slows down on arrival, a little after the stars are gone. */
+  animation: approach 2.2s cubic-bezier(0.5, 0, 0.3, 1);
+}
+@keyframes approach {
+  from {
+    opacity: 0;
+    transform: scale(0.02);
+  }
+}
 .stars {
   fill: var(--ink);
   opacity: 0.7;
@@ -1748,6 +1775,9 @@ button:is(:active, .card:hover):not(:disabled)::after {
   }
   .title > .dive {
     animation: vanish 1.2s ease-in forwards;
+  }
+  .title > .destination {
+    animation: appear 1.2s ease-in;
   }
   button:is(:active, .card:hover):not(:disabled) {
     scale: none;

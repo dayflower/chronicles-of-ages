@@ -288,9 +288,9 @@ function diveTarget(seed: number) {
   const r = stream("dive", seed),
     turn = r.next() * Math.PI * 2,
     reach = 20 + r.next() * 22;
-  return [Math.cos(turn), Math.sin(turn)]
-    .map((n) => `${(50 + n * reach).toFixed(1)}%`)
-    .join(" ");
+  return [Math.cos(turn), Math.sin(turn)].map(
+    (n) => `${(50 + n * reach).toFixed(1)}%`,
+  );
 }
 // The star chart of the title screen, if handed over, rushes past while the world is made.
 export function loadingView(
@@ -303,6 +303,7 @@ export function loadingView(
     // Moving the chart restarts its animations; the planets carry on from where they are.
     chart.style.setProperty("--elapsed", elapsed());
   }
+  const [left, top] = diveTarget(on.roll());
   return h(
     "main",
     { class: "title loading" },
@@ -312,10 +313,22 @@ export function loadingView(
         {
           class: "dive",
           "aria-hidden": "true",
-          style: { "transform-origin": diveTarget(on.roll()) },
+          style: { "transform-origin": `${left} ${top}` },
         },
         chart,
       ),
+    // The planet the dive has been heading for all along, lit from the side of the sun.
+    chart &&
+      h("div", {
+        class: "destination",
+        "aria-hidden": "true",
+        style: {
+          left,
+          top,
+          "--lit-x": chart.classList.contains("west") ? "28%" : "72%",
+          "--lit-y": chart.classList.contains("north") ? "28%" : "72%",
+        },
+      }),
     h(
       "div",
       {},
