@@ -557,7 +557,7 @@ export function mapSvg(
   for (const r of vm.map.routes) {
     const a = at[r.a],
       b = at[r.b],
-      { x: mx, y: my } = routeBend(r.id, a, b);
+      { x: mx, y: my } = routeBend(r, a, b);
     const d = `M${a.x} ${a.y}Q${mx} ${my} ${b.x} ${b.y}`,
       cx = (a.x + 2 * mx + b.x) / 4,
       cy = (a.y + 2 * my + b.y) / 4;

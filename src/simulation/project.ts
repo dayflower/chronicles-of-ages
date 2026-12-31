@@ -726,6 +726,7 @@ function mapView(
         b: e.b,
         oneway: e.oneway,
         span: e.span,
+        bypass: e.bypass ?? null,
         blocked: w[0]?.why ?? null,
         near: e.a === here || (e.b === here && !e.oneway),
       };

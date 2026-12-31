@@ -3,6 +3,7 @@ import test from "node:test";
 import { stream } from "../src/core/rng.ts";
 import { placeOf } from "../src/core/state.ts";
 import { MEDIA, PRINCIPLES } from "../src/data/semantics.ts";
+import { routeBend } from "../src/presentation/art.ts";
 import { LANDS } from "../src/presentation/lands.ts";
 import { FACILITIES } from "../src/presentation/places.ts";
 import { mapFrame } from "../src/presentation/views.ts";
@@ -103,4 +104,24 @@ test("a large map opens around the hero, and can be seen whole", () => {
   assert.ok(holds(near, here));
   assert.ok(near.w < whole.w);
   assert.ok(vm.map.places.every((p) => holds(whole, p)));
+});
+
+test("a way round is drawn apart from the road it avoids, on the other side", () => {
+  const a = { x: 192, y: 514 };
+  for (let last = 0; last < 10; last++)
+    for (let turn = 0; turn < 24; turn++) {
+      const angle = (turn * Math.PI) / 12,
+        dx = Math.cos(angle),
+        dy = Math.sin(angle),
+        b = { x: a.x + 272 * dx, y: a.y + 272 * dy };
+      // Signed distance between the straight line and the middle of the curve.
+      const off = (id: string, bypass: string | null) => {
+        const c = routeBend({ id, bypass }, a, b);
+        return ((c.y - a.y) * dx - (c.x - a.x) * dy) / 2;
+      };
+      const road = off(`rt${last}`, null),
+        round = off("rt10", `rt${last}`);
+      assert.ok(road * round <= 1e-6, `rt${last} at ${turn}`);
+      assert.ok(Math.abs(road - round) > 30, `rt${last} at ${turn}`);
+    }
 });

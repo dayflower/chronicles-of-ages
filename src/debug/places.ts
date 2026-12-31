@@ -111,6 +111,7 @@ const ROADS = [
   { a: 1, b: 4, oneway: true },
   { a: 2, b: 5, span: true },
   { a: 4, b: 5 },
+  { a: 0, b: 3, bypass: 2 },
 ];
 function sample(m: Medium, bright: boolean) {
   const frame = { x: 20, y: 20, w: 580, h: 370, font: 14 },
@@ -134,6 +135,7 @@ function sample(m: Medium, bright: boolean) {
       b: `pl${r.b}`,
       oneway: Boolean(r.oneway),
       span: Boolean(r.span),
+      bypass: r.bypass === undefined ? null : `ro${r.bypass}`,
       // The type of the model takes a blocker for granted, though most roads have none.
       blocked: (r.blocked ?? null) as MapModel["routes"][number]["blocked"],
       near: !r.a,

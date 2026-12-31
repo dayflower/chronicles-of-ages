@@ -226,9 +226,23 @@ export function meteor(roll: () => number): HTMLElement {
 }
 
 // Control point of the curve that draws a route; the terrain follows the same curve.
-export function routeBend(id: string, a: Point, b: Point): Point {
-  const bend = ((id.charCodeAt(id.length - 1) % 5) - 2) * 9;
-  return { x: (a.x + b.x) / 2 + bend, y: (a.y + b.y) / 2 - bend };
+// A way round joins the same places as the road it avoids, so it swings out on the other side.
+export function routeBend(
+  { id, bypass }: { id: string; bypass: string | null },
+  a: Point,
+  b: Point,
+): Point {
+  const road = bypass ?? id,
+    bend = ((road.charCodeAt(road.length - 1) % 5) - 2) * 9,
+    x = (a.x + b.x) / 2,
+    y = (a.y + b.y) / 2;
+  if (!bypass) return { x: x + bend, y: y - bend };
+  const dx = b.x - a.x,
+    dy = b.y - a.y,
+    // Which side of the straight line the avoided road bends to.
+    side = bend * (dx + dy) > 0 ? 1 : -1,
+    out = (70 * side) / (Math.hypot(dx, dy) || 1);
+  return { x: x - dy * out, y: y + dx * out };
 }
 
 // Ground under the known places and routes, in the manner of the world's medium.
@@ -242,7 +256,7 @@ function paintGround(
     curves = map.routes.flatMap((r) => {
       const a = at.get(r.a),
         b = at.get(r.b);
-      return a && b ? [{ a, b, c: routeBend(r.id, a, b) }] : [];
+      return a && b ? [{ a, b, c: routeBend(r, a, b) }] : [];
     });
   const { form } = visual;
   if (form === "land" || form === "haze") {
