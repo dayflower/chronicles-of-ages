@@ -111,7 +111,10 @@ export type EpilogueModel = Omit<
   pending: null;
   epilogue: ReturnType<typeof epilogueView>;
   disclosure:
-    | (ReturnType<typeof disclosure> & { chart: ReturnType<typeof fullChart> })
+    | (ReturnType<typeof disclosure> & {
+        chart: ReturnType<typeof fullChart>;
+        whereabouts: WhereaboutsModel[];
+      })
     | null;
 };
 export type ViewModel = BattleModel | FieldModel | EpilogueModel;
@@ -134,6 +137,7 @@ export type ChartModel = Pick<FieldModel, "seeds" | "departed" | "bonds"> & {
   hero: FieldModel["hero"] & { leanings?: string[] };
   people: (FieldModel["people"][number] & { leanings?: string[] })[];
 };
+export type WhereaboutsModel = ReturnType<typeof whereaboutsView>[number];
 export type ExitModel = ReturnType<typeof exits>[number];
 
 export function project(
@@ -159,6 +163,7 @@ export function project(
         ? {
             ...disclosureView(ses, def, say),
             chart: fullChart(ses, def, view.hero),
+            whereabouts: whereaboutsView(ses, def),
           }
         : null,
     };
@@ -469,6 +474,41 @@ function fullChart(
       ...deathBonds(S, hero.id, EVERYTHING, departed),
     ],
   };
+}
+// Where everyone was when the story ended, only on request after the ending. Even the lost are placed.
+// Those who died before the story are left out, since where they died is not recorded.
+function whereaboutsView(ses: Session, def: Definition) {
+  const S = ses.S,
+    hero = def.hero;
+  return ofKind(S, "person")
+    .filter((p) => !asPerson(S, p).historic)
+    .map((p) => {
+      const living = alive(S, p),
+        { missing, sheltered, ailing } = asPerson(S, p).props;
+      return {
+        id: p,
+        name: nameOf(S, p),
+        role: asPerson(S, p).roleWord,
+        look: lookOf(S, p),
+        place: siteOfPlace(S, p),
+        hero: p === hero,
+        alive: living,
+        notes: [
+          p === hero && "主人公",
+          !living && "ここで命を落とした",
+          living && one(S, "accompanies", p) === hero && "同行中",
+          living && one(S, "confinedIn", p) && "捕らわれ",
+          living &&
+            (sheltered
+              ? "かくまわれている"
+              : isLost(S, p)
+                ? "行方知れずのまま"
+                : missing && "帰らぬまま"),
+          living && ailing && "不調",
+          p !== hero && !ses.seen.includes(p) && "出会わなかった",
+        ].filter((t) => typeof t === "string"),
+      };
+    });
 }
 // Ties between the hero and the people in scope. How others feel about each other is not shown.
 function bondViews(S: State, hero: string, scope: Scope) {

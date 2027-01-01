@@ -4,7 +4,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { stream } from "../src/core/rng.ts";
 import { reel } from "../src/presentation/reel.ts";
-import type { EpilogueModel } from "../src/simulation/project.ts";
+import type { Handlers } from "../src/presentation/views.ts";
+import { type EpilogueModel, project } from "../src/simulation/project.ts";
+import { start } from "../src/simulation/session.ts";
+import { world } from "./helpers.ts";
 
 type Listener = (e: object) => unknown;
 class Node {
@@ -356,4 +359,56 @@ test("the closing sequence turns its pages by itself, on request, and can be ski
   assert.equal(ended, 3);
   for (let i = 0; i < 300; i++) t.mock.timers.tick(100);
   assert.equal(ended, 3, "nothing keeps running after a skip");
+});
+
+test("the final map shows faces and tells who was at the chosen place", async () => {
+  const { epilogueView } = await import("../src/presentation/views.ts"),
+    d = world(8),
+    s = start(d, 1);
+  const vm = project({ ...s, over: { ending: s.endings[0].id } }, d, {
+    disclose: true,
+  });
+  assert.ok(vm.mode === "epilogue" && vm.disclosure);
+  const on = new Proxy({}, { get: () => () => {} }) as Handlers,
+    page = epilogueView(vm, on) as unknown as Element,
+    stage = page.querySelector(".stage"),
+    detail = page.querySelector(".present");
+  assert.ok(stage && detail);
+  const hint = detail.textContent,
+    folk = vm.disclosure.whereabouts;
+  const nodes = stage.querySelectorAll(".node");
+  assert.equal(nodes.length, vm.map.places.length);
+  for (const node of nodes) {
+    const here = folk.filter((p) => p.place === node.attrs["data-place"]),
+      others = here.filter((p) => !p.hero).length;
+    assert.equal(
+      node.querySelectorAll(".face").length,
+      Math.min(3, others),
+      "the hero has the pin instead",
+    );
+    assert.equal(node.querySelectorAll(".rest").length, others > 3 ? 1 : 0);
+    press(node);
+    assert.equal(node.attrs["aria-pressed"], "true");
+    for (const p of folk)
+      assert.equal(detail.textContent.includes(p.name), here.includes(p));
+    if (!here.length) assert.match(detail.textContent, /誰もいなかった/);
+    press(node);
+    assert.equal(detail.textContent, hint, "a second press lets go");
+  }
+  const crowded = vm.map.places[0].id,
+    packed = epilogueView(
+      {
+        ...vm,
+        disclosure: {
+          ...vm.disclosure,
+          whereabouts: folk.map((p) => ({ ...p, place: crowded })),
+        },
+      },
+      on,
+    ) as unknown as Element;
+  assert.equal(packed.querySelectorAll(".face").length, 3);
+  assert.equal(
+    packed.querySelector(".rest")?.textContent,
+    `+${folk.length - 4}`,
+  );
 });

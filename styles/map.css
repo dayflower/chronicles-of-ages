@@ -125,3 +125,45 @@
 .place-name.unseen {
   fill: var(--dim);
 }
+/* Everyone's whereabouts after the ending */
+.crowd .rim {
+  fill: var(--bg);
+  stroke: var(--ink);
+  stroke-width: 1;
+}
+.crowd .card-face {
+  fill: oklch(var(--card-l) 0.045 var(--hue));
+}
+.crowd .shade .card-face {
+  fill: oklch(var(--shade-card-l) 0.035 var(--hue));
+}
+.crowd .dead .rim {
+  stroke-dasharray: 3 3;
+}
+.crowd .dead .card-face,
+.crowd .dead .bust {
+  opacity: 0.4;
+}
+.stage svg .crowd text {
+  stroke: none;
+}
+.node.chosen .ring {
+  stroke: var(--ink);
+  stroke-width: 4;
+}
+.present {
+  display: grid;
+  gap: 10px;
+}
+.present .one {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+.present .portrait {
+  width: 44px;
+}
+.present .dead {
+  opacity: 0.55;
+}

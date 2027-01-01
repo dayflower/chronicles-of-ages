@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { canonical } from "../src/core/rng.ts";
 import {
+  applyOp,
   asInfo,
   asPerson,
   cloneState,
@@ -9,6 +10,7 @@ import {
   from,
   has,
   ofKind,
+  placeOf,
 } from "../src/core/state.ts";
 import { Builder } from "../src/generation/builder.ts";
 import { makeFrame } from "../src/generation/frame.ts";
@@ -28,7 +30,7 @@ import { arrange, seat, wordSpot } from "../src/presentation/relations.ts";
 import { project } from "../src/simulation/project.ts";
 import { start } from "../src/simulation/session.ts";
 import type { Definition, State, TieKind } from "../src/types.ts";
-import { fixture, world } from "./helpers.ts";
+import { fixture, present, world } from "./helpers.ts";
 
 // Only the stages that ties depend on, so that many casts can be checked quickly.
 function cast(seed: number) {
@@ -282,6 +284,44 @@ test("everyone appears once the world is laid open, and not before", () => {
         .map((h) => `${h.actor} ${h.reason.who}`)
         .sort(),
     );
+  }
+});
+
+test("the final map places everyone of the story once, where they ended up", () => {
+  for (const seed of [2, 8, 38, 79]) {
+    const d = world(seed),
+      s = start(d, 1),
+      S = cloneState(s.S),
+      cast = ofKind(S, "person").filter((p) => !asPerson(S, p).historic),
+      [mate, victim, lost] = cast.filter((p) => p !== d.hero),
+      goal = present(ofKind(S, "place").find((p) => p !== placeOf(S, d.hero)));
+    const spot = placeOf(S, victim);
+    applyOp(S, { op: "link", type: "accompanies", from: mate, to: d.hero }, []);
+    applyOp(S, { op: "move", type: "at", from: d.hero, to: goal }, []);
+    asPerson(S, victim).props.alive = false;
+    asPerson(S, lost).props.missing = true;
+    const over = { ...s, S, seen: [mate], over: { ending: s.endings[0].id } },
+      vm = project(over, d, { disclose: true });
+    assert.ok(vm.mode === "epilogue" && vm.disclosure);
+    const list = vm.disclosure.whereabouts,
+      of = (id: string) => present(list.find((p) => p.id === id));
+    assert.deepEqual(list.map((p) => p.id).sort(), [...cast].sort());
+    const drawn = vm.map.places.map((p) => p.id);
+    assert.ok(list.every((p) => drawn.includes(p.place)));
+    assert.deepEqual(
+      list.filter((p) => p.hero).map((p) => [p.id, p.place]),
+      [[d.hero, goal]],
+    );
+    assert.equal(of(mate).place, goal, "companions are with the hero");
+    assert.ok(of(mate).notes.includes("同行中"));
+    assert.ok(!of(mate).notes.includes("出会わなかった"));
+    assert.equal(of(victim).place, spot);
+    assert.ok(!of(victim).alive);
+    assert.deepEqual(of(victim).notes, [
+      "ここで命を落とした",
+      "出会わなかった",
+    ]);
+    assert.equal(of(lost).place, placeOf(S, lost), "even the lost are placed");
   }
 });
 

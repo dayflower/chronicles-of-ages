@@ -279,3 +279,53 @@ export const pin = (world: number, look: Look, name: string) => {
     ),
   );
 };
+// Small faces of the people at a place, side by side and centred on the origin. Beyond three,
+// the rest are only counted.
+const FACES = 3,
+  STEP = 21;
+export const crowd = (
+  world: number,
+  people: readonly { look: Look; name: string; alive: boolean }[],
+) => {
+  const rest = people.length - FACES,
+    spots = Math.min(people.length, FACES + 1),
+    at = (i: number) => `translate(${(i - (spots - 1) / 2) * STEP} 0)`;
+  return h(
+    "g",
+    { class: "crowd" },
+    h("clipPath", { id: "crowd-face" }, h("circle", { r: 11 })),
+    people.slice(0, FACES).map(({ look, name, alive }, i) => {
+      const tone = toneOf(look),
+        face = bust(world, look, name);
+      // As on the pin, against the rule that stretches every svg on the stage
+      for (const k of ["width", "height"])
+        face.style.setProperty(k, `${face.getAttribute(k)}px`);
+      return h(
+        "g",
+        {
+          class: `face${tone.class}${alive ? "" : " dead"}`,
+          style: tone.style,
+          transform: at(i),
+        },
+        h("circle", { class: "rim", r: 12.5 }),
+        h("circle", { class: "card-face", r: 11 }),
+        h(
+          "g",
+          { class: "bust", "clip-path": "url(#crowd-face)" },
+          h("g", { transform: "scale(0.44)" }, face),
+        ),
+      );
+    }),
+    rest > 0 &&
+      h(
+        "g",
+        { class: "rest", transform: at(FACES) },
+        h("circle", { class: "rim", r: 12.5 }),
+        h(
+          "text",
+          { y: 4.5, "text-anchor": "middle", "font-size": 13 },
+          `+${rest}`,
+        ),
+      ),
+  );
+};

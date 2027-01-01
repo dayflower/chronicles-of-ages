@@ -12,6 +12,7 @@ import type {
   FieldModel,
   MapModel,
   PendingView,
+  WhereaboutsModel,
 } from "../simulation/project.ts";
 import type { Failure, MeansType, Offer } from "../types.ts";
 import { elapsed, icon, meteor, routeBend, starChart } from "./art.ts";
@@ -22,6 +23,7 @@ import {
   BADGES,
   type Badge,
   barrier,
+  crowd,
   pin,
   badges as placeBadges,
   site,
@@ -551,6 +553,7 @@ export function mapSvg(
   vm: { map: MapModel; place: { exits: ExitModel[] } },
   on: MapHandlers,
   frame: MapFrame,
+  whereabouts: readonly WhereaboutsModel[] = [], // people to draw at their places
 ) {
   const at = Object.fromEntries(vm.map.places.map((p) => [p.id, p]));
   const svg = h("svg", {
@@ -605,6 +608,7 @@ export function mapSvg(
   const font = frame.font,
     big = Math.min(1.25, font / 14),
     bold = Math.min(1.7, font / 14),
+    small = Math.min(2.2, font / 14) / big, // faces in a crowd, which stand just above the name
     boxes: { x: number; y: number; w: number }[] = [],
     names: Element[] = []; // in front of every picture
   // Nearer places stand in front of farther ones.
@@ -632,6 +636,8 @@ export function mapSvg(
       titles = { working: sites, stopped: sites };
     if (p.blight) marks.push("blight");
     if (p.ending) marks.push("ending");
+    const people = whereabouts.filter((q) => q.place === p.id),
+      others = people.filter((q) => !q.hero); // the hero has the pin
     const w = p.name.length * font,
       below = 17 * big + font,
       above = -60 * big;
@@ -675,6 +681,7 @@ export function mapSvg(
         "g",
         {
           class: "node",
+          "data-place": p.id,
           tabindex: 0,
           role: "button",
           "aria-label": [
@@ -685,6 +692,7 @@ export function mapSvg(
             ...marks
               .filter((m) => m !== "working" && m !== "stopped")
               .map((m) => `（${BADGES[m]}）`),
+            people.length > 0 && `（${people.map((q) => q.name).join("、")}）`,
           ]
             .filter(Boolean)
             .join(""),
@@ -723,12 +731,83 @@ export function mapSvg(
               { transform: `translate(-30 -4) scale(${bold / big})` },
               pin(vm.map.seed, vm.map.hero.look, vm.map.hero.name),
             ),
+          others.length > 0 &&
+            h(
+              "g",
+              {
+                transform: `translate(0 ${17 - 12.5 * small}) scale(${small})`,
+              },
+              crowd(vm.map.seed, others),
+            ),
         ),
       ),
     );
   }
   svg.append(...names);
   return svg;
+}
+// The whole map after the ending. Choosing a place tells who was there.
+function finalMap(vm: EpilogueModel, whereabouts: WhereaboutsModel[]) {
+  let chosen: string | null = null;
+  const detail = h("div", { class: "present", "aria-live": "polite" });
+  const choose = (id: string | null) => {
+    chosen = id;
+    for (const n of svg.querySelectorAll(".node")) {
+      const mine = n.getAttribute("data-place") === id;
+      n.setAttribute("class", `node${mine ? " chosen" : ""}`);
+      n.setAttribute("aria-pressed", String(mine));
+    }
+    const place = vm.map.places.find((p) => p.id === id),
+      people = whereabouts.filter((p) => p.place === id);
+    detail.replaceChildren(
+      ...(place
+        ? [
+            h("h3", {}, place.name),
+            ...people.map((p) =>
+              h(
+                "div",
+                { class: "one" },
+                portrait(vm.seeds.w, p.look, p.name, !p.alive),
+                h(
+                  "div",
+                  {},
+                  h("strong", {}, p.name),
+                  h("span", { class: "small dim" }, `　${p.role}`),
+                  p.notes.length > 0 &&
+                    h("div", { class: "small" }, p.notes.join("／")),
+                ),
+              ),
+            ),
+            ...(people.length
+              ? []
+              : [h("p", { class: "small dim" }, "ここには誰もいなかった。")]),
+          ]
+        : [
+            h(
+              "p",
+              { class: "small dim" },
+              "物語が終わったときの居場所。場所を選ぶと、そこにいた人がわかる。",
+            ),
+          ]),
+    );
+  };
+  const press = (id: string | undefined) =>
+    choose(!id || chosen === id ? null : id);
+  const svg = mapSvg(
+    { ...vm, place: { exits: [] } },
+    {
+      sheet: () => press(vm.map.places.find((p) => p.here)?.id),
+      ask() {},
+      far: (p) => press(p.id),
+    },
+    mapFrame(vm.map, false, true),
+    whereabouts,
+  );
+  choose(null);
+  return [
+    h("div", { class: "stage", style: { "aspect-ratio": "10/7" } }, svg),
+    detail,
+  ];
 }
 const badges = (p: FieldModel["place"]["people"][number]) =>
   (p.captive || p.ailing || p.mate) &&
@@ -1810,20 +1889,7 @@ export function epilogueView(vm: EpilogueModel, on: Handlers) {
             h("h2", {}, "すべての人々"),
             relationChart(d.chart, Math.min(720, innerWidth - 40)),
           ),
-          h(
-            "section",
-            {},
-            h("h2", {}, "全図"),
-            h(
-              "div",
-              { class: "stage", style: { "aspect-ratio": "10/7" } },
-              mapSvg(
-                { ...vm, place: { exits: [] } },
-                { sheet() {}, ask() {}, far() {} },
-                mapFrame(vm.map, false, true),
-              ),
-            ),
-          ),
+          h("section", {}, h("h2", {}, "全図"), finalMap(vm, d.whereabouts)),
         ]
       : h("button", { onclick: on.disclose }, "世界のすべてを明かす"),
     h(
