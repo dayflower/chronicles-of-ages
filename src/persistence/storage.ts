@@ -43,6 +43,15 @@ async function run<T>(
 }
 export const writeSlot = (slot: SlotName, save: SaveData) =>
   run("readwrite", (s) => s.put(save, slot));
+// Asks the browser not to evict the saves when space runs short. It may refuse, and some ask the player.
+export async function keepSaves() {
+  try {
+    if (!(await navigator.storage.persisted()))
+      await navigator.storage.persist();
+  } catch {
+    /* unsupported, or not a secure page */
+  }
+}
 export const readSlot = (slot: SlotName) =>
   run<SaveData | undefined>("readonly", (s) => s.get(slot));
 export async function listSlots() {
