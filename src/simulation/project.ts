@@ -642,6 +642,19 @@ function barrier(
     .map(sentence)
     .join("");
 }
+// Whether the hero has rid a road of its beast, by force or by calming it. Read from the hero's own
+// deeds, so that a road which never had one gives nothing away.
+const rid = (ses: Session, def: Definition, route: string) =>
+  ses.history.some(
+    (h) =>
+      h.actor === def.hero &&
+      h.ops.some(
+        (o) =>
+          o.op === "retire" &&
+          def.initial.ents[o.id]?.kind === "creature" &&
+          one(def.initial, "at", o.id) === route,
+      ),
+  );
 function exits(ses: Session, def: Definition, here: string, seen: Set<string>) {
   const S = ses.S;
   return routesAt(S, here)
@@ -662,7 +675,7 @@ function exits(ses: Session, def: Definition, here: string, seen: Set<string>) {
         danger: R.props.danger,
         warnings: [
           ...(back ? [] : ["一方通行。この道からは戻れない"]),
-          ...(R.props.danger >= 2 ? ["危険が多い道"] : []),
+          ...(R.props.danger >= 2 && !rid(ses, def, r) ? ["危険が多い道"] : []),
         ],
       };
     });

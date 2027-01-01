@@ -2,18 +2,25 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { asCreature, ofKind, one } from "../src/core/state.ts";
+import {
+  applyOp,
+  asCreature,
+  asRoute,
+  ofKind,
+  one,
+  passable,
+} from "../src/core/state.ts";
 import { nameOf } from "../src/language/describe.ts";
 import { encounterText, prepareText } from "../src/simulation/facing.ts";
 import { project } from "../src/simulation/project.ts";
-import { start } from "../src/simulation/session.ts";
+import { reduce, start } from "../src/simulation/session.ts";
 import type {
   Command,
   Definition,
   EncounterPending,
   Session,
 } from "../src/types.ts";
-import { present, walk, world } from "./helpers.ts";
+import { must, present, walk, world } from "./helpers.ts";
 
 const SAMPLE = [2, 6, 9, 13, 14, 23].map(world);
 const wild = (d: Definition) =>
@@ -100,4 +107,47 @@ test("the texts of a random walk are whole sentences", () => {
       seen.add(P.type);
     });
   assert.deepEqual([...seen].sort(), ["encounter", "offer", "prepare"]);
+});
+
+test("a road is no longer called dangerous once the hero has rid it of its beast", () => {
+  const warned = (s: Session, d: Definition, route: string) => {
+    const v = project(s, d);
+    assert.ok(v.mode === "field");
+    return present(
+      v.place.exits.find((x) => x.route === route),
+    ).warnings.includes("危険が多い道");
+  };
+  let some = 0;
+  for (const d of SAMPLE)
+    for (const who of wild(d)) {
+      const route = present(one(d.initial, "at", who)),
+        R = asRoute(d.initial, route);
+      if (R.props.danger < 2 || R.oneway || R.props.hidden) continue;
+      if (!passable(d.initial, route)) continue;
+      const s = start(d, 1);
+      applyOp(s.S, { op: "move", type: "at", from: d.hero, to: R.a }, []);
+      s.seen.push(route, R.a, R.b);
+      assert.ok(warned(s, d, route));
+
+      // A beast that is merely gone must not show: the hero has no way to know.
+      const gone = structuredClone(s);
+      applyOp(gone.S, { op: "retire", id: who }, []);
+      assert.ok(warned(gone, d, route));
+
+      const met = (): Session => ({
+        ...structuredClone(s),
+        pending: { ...meeting(s, who), to: R.b },
+      });
+      const fight = must(d, met(), { type: "encounter", action: "fight" });
+      const battle = must(d, fight, { type: "fight" });
+      present(battle.battle).outcome = "won";
+      assert.ok(!warned(must(d, battle, { type: "claim" }), d, route));
+
+      const calmed = reduce(d, met(), { type: "encounter", action: "calm" });
+      if (!calmed.error) assert.ok(!warned(calmed.session, d, route));
+      const slipped = reduce(d, met(), { type: "encounter", action: "slip" });
+      if (!slipped.error) assert.ok(warned(slipped.session, d, route));
+      some++;
+    }
+  assert.ok(some > 0);
 });
