@@ -44,8 +44,9 @@ Before finishing a change, run `npm test`, `npm run typecheck` and `npm run lint
 | `src/presentation/`        | Screens, theme and sound                                                                                                                                                                |
 | `src/presentation/avatar/` | Silhouette engine, ported from silhouette-lab. Keeps its line layout; Biome skips it                                                                                                    |
 | `src/persistence/`         | Saves                                                                                                                                                                                   |
-| `src/worker/`              | Background generation                                                                                                                                                                   |
+| `src/worker/`              | Background generation; the service worker for offline play (`service.ts`) and its registration and updates (`install.ts`)                                                               |
 | `src/debug/`               | Laboratory (`debug.html`), listening room for the music (`bgm.html`), galleries of battle scenery (`backdrop.html`) and of places on the map (`places.html`), all three dev server only |
+| `public/`                  | Web app manifest and icons, copied to `dist/` as they are                                                                                                                               |
 | `tests/`, `tools/`         | Tests, and the seed statistics tool                                                                                                                                                     |
 
 The entry points are:
@@ -62,6 +63,8 @@ The entry points are:
 - Import local modules with their `.ts` extension and use only erasable TypeScript syntax, so that Node.js can run the files without a build.
 - Do not add runtime dependencies, external assets, or calls to external APIs or language models.
 - Keep built URLs relative, so that `dist/` can be served from any path.
+- `src/worker/service.ts` must not import anything at run time. Keep `sw.js` at its address and its messages stable, because pages of older builds talk to newer workers.
+- The service worker runs only in the built site. After changing it, check installing, playing offline and both kinds of update (same and raised `GENERATOR_VERSION`) in a browser.
 - Do not add finished worlds, quests, endings or per-seed branches. Add types, rules and vocabulary.
 - Generation may fail. It must then stop and report the reasons. Never lower the quality threshold or swap in another seed.
 - The laboratory edits a copy of the session. It must never change the real save.

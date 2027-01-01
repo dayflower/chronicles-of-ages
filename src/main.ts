@@ -4,6 +4,7 @@ import { parseSeed } from "./core/rng.ts";
 import { GENERATOR_VERSION } from "./core/version.ts";
 import { defaultPlaySeed } from "./generation/generate.ts";
 import {
+  keepSaves,
   type LoadedSave,
   listSlots,
   parseSave,
@@ -60,6 +61,8 @@ import { type MapModel, project } from "./simulation/project.ts";
 import { reduce, start } from "./simulation/session.ts";
 import type { Battle, Command, Definition, Session } from "./types.ts";
 import { requestWorld } from "./worker/client.ts";
+import { acceptUpdate, installApp, lookForUpdate } from "./worker/install.ts";
+import type { ServiceStatus } from "./worker/service.ts";
 
 const app = document.getElementById("app") as HTMLElement,
   toastEl = document.getElementById("toast") as HTMLElement;
@@ -77,7 +80,8 @@ let screen: Screen = "title",
   under: (() => HTMLElement) | null = null, // what comes back when a question on top of it is declined
   disclose = false,
   closing: HTMLElement | null = null; // the closing sequence while it runs
-let titleModel: Omit<view.TitleModel, "canResume" | "sky"> = {},
+let titleModel: Omit<view.TitleModel, "canResume" | "sky" | "update"> = {},
+  update: ServiceStatus | null = null, // a newer build, offered on the title screen
   sky = newSeed(), // stays the same until the title screen is opened again
   loading: view.LoadingModel = { w: 0, progress: 0, label: "" },
   failure: view.FailureModel = { w: 0, v: GENERATOR_VERSION, failures: [] };
@@ -110,13 +114,16 @@ async function refreshSlots() {
     storageOk = false;
   }
 }
-let writing = Promise.resolve();
+let writing = Promise.resolve(),
+  kept = false;
 function autosave() {
   const save = toSave(def, ses);
   writing = writing
     .then(() => writeSlot("auto", save))
     .then(() => {
       storageOk = true;
+      if (!kept) keepSaves();
+      kept = true;
     })
     .catch(() => {
       if (storageOk) toast("この端末に保存できない。メニューから書き出せる");
@@ -217,6 +224,7 @@ function toTitle() {
   sky = newSeed();
   document.title = "星霜異聞録";
   writing.then(refreshSlots).then(render);
+  lookForUpdate();
 }
 
 // --- Commands ---
@@ -386,6 +394,15 @@ const on: view.Handlers = {
     render();
   },
   replay: playClosing,
+  update: () =>
+    confirmBox(
+      "新しい版へ切り替える",
+      update?.lossy && Object.keys(slots).length
+        ? "新しい版では、今ある保存も書き出したファイルも開けない。遊び終えてから切り替えることもできる。"
+        : "ゲームを読み込み直す。今ある保存はそのまま使える。",
+      "切り替える",
+      acceptUpdate,
+    ),
 };
 function open(s: LoadedSave) {
   def = s.definition;
@@ -720,7 +737,12 @@ function draw(): Omit<Place, "tab"> {
   let node: HTMLElement;
   if (screen === "title")
     node = view.titleView(
-      { ...titleModel, sky, canResume: Boolean(slots.auto) },
+      {
+        ...titleModel,
+        sky,
+        canResume: Boolean(slots.auto),
+        update: Boolean(update),
+      },
       on,
     );
   else if (screen === "loading")
@@ -819,4 +841,11 @@ loadSound();
     };
   }
   render();
+  if (!hosted())
+    installApp((found) => {
+      update = found;
+      // Drawing the title again would take the keyboard away from somebody typing a seed.
+      if (screen === "title" && document.activeElement?.tagName !== "INPUT")
+        render();
+    });
 })();

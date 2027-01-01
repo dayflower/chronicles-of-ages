@@ -81,6 +81,7 @@ export interface Handlers extends MapHandlers {
   finalize(ending: EndingModel): void;
   disclose(): void;
   replay(): void;
+  update(): void;
 }
 export interface TitleModel {
   sky: number; // picks the star chart while no world seed is entered
@@ -89,6 +90,7 @@ export interface TitleModel {
   p?: string;
   error?: string | null;
   warning?: string | null;
+  update?: boolean; // a newer build of the game is ready
 }
 export interface LoadingModel {
   w: number;
@@ -254,6 +256,8 @@ export function titleView(m: TitleModel, on: Handlers) {
         ),
       ),
       m.warning && h("p", { class: "warn" }, m.warning),
+      m.update &&
+        h("button", { onclick: on.update }, "新しい版が届いている。切り替える"),
       m.canResume &&
         h(
           "button",
